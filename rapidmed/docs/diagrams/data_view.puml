@@ -1,0 +1,210 @@
+@startuml data_view
+' RapidMed: data view, the tables in each module's schema
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.5, Figure 9.
+' Render:  java -jar plantuml.jar -tpng data_view.puml
+' Drawn as a PlantUML entity diagram, because C4 has no notation for tables.
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam ArrowColor #666666
+skinparam ArrowThickness 1.5
+hide circle
+hide empty methods
+hide stereotype
+
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #8A8A86
+  BorderThickness 1.5
+  HeaderBackgroundColor #EFEFEB
+  FontStyle bold
+  AttributeFontSize 15
+}
+' Entities that carry an architecturally significant requirement
+skinparam class<<asr>> {
+  BorderColor #1F4E79
+  BorderThickness 3
+  HeaderBackgroundColor #1F4E79
+  FontColor #FFFFFF
+}
+skinparam package {
+  BorderColor #9A9A96
+  FontColor #4D4D4D
+  FontStyle bold
+}
+skinparam NoteBackgroundColor #FBFBF7
+skinparam NoteBorderColor #BDBDB8
+
+title Data view: the tables in each module's schema
+
+' ---------- left column ----------
+package "reservation schema: Reservation" as reservationSchema #line.dashed {
+  entity hospital {
+    <b>PK hospital_id</b>
+    --
+    {field} name, location (lat, lon), active
+  }
+  entity bed_capacity <<asr>> {
+    <b>PK hospital_id, bed_type</b>
+    --
+    {field} available (set by the coordinator)
+    {field} held (active holds)
+    updated_at, updated_by
+  }
+  entity reservation <<asr>> {
+    <b>PK reservation_id</b>
+    --
+    {field} idempotency_key (unique)
+    FK hospital_id, bed_type
+    {field} incident_id (ID only)
+    outcome: reserved or no bed
+    status: held, released, expired or moved
+    expires_at
+  }
+}
+package "notify schema: Notification" as notifySchema #line.dashed {
+  entity outbox_event {
+    <b>PK event_id</b>
+    --
+    type, subject_id
+    created_at, published_at
+  }
+  entity command <<asr>> {
+    <b>PK command_id</b>
+    --
+    {field} ambulance_id (ID only), type, payload
+    status: sent, delivered, acknowledged or not delivered
+    sent_at, delivered_at, acked_at
+  }
+  entity push_registration {
+    <b>PK device_id</b>
+    --
+    {field} ambulance_id (ID only)
+    {field} registration (from FCM)
+    updated_at
+  }
+}
+
+' ---------- middle column ----------
+package "ingest schema: Vitals ingest" as ingestSchema #line.dashed {
+  entity incident {
+    <b>PK incident_id (client UUID)</b>
+    --
+    {field} ambulance_id (ID only)
+    {field} patient_ref (Sanad ID; may be empty)
+    triage_level, opened_at
+    handed_over_at
+  }
+  entity vitals_entry <<asr>> {
+    <b>PK entry_id (client UUID)</b>
+    --
+    device_id, device_seq
+    FK incident_id
+    recorded_at, recorded_by
+    values, supersedes
+  }
+}
+package "sanad and routing schemas: adapters" as adapterSchemas #line.dashed {
+  entity episode_summary {
+    <b>PK patient_ref, incident_id</b>
+    --
+    {field} summary (encrypted)
+    fetched_at
+    {field} purge_at (24 h after handover)
+  }
+  entity route_quota {
+    <b>PK month</b>
+    --
+    billed_elements
+    {field} limit_share (proposed 90%)
+  }
+  note bottom of route_quota
+  The travel-time cache and the breaker
+  state are kept in memory only (ADR-004).
+  end note
+}
+
+' ---------- right column ----------
+package "fleet and access schemas" as fleetSchemas #line.dashed {
+  entity ambulance {
+    <b>PK ambulance_id</b>
+    --
+    call_sign, status
+  }
+  entity position {
+    <b>PK ambulance_id, at</b>
+    --
+    FK ambulance_id
+    lat, lon
+  }
+  entity user_account {
+    <b>PK user_id</b>
+    --
+    {field} role, hospital_id (ID only)
+    password_hash
+  }
+  entity device {
+    <b>PK device_id</b>
+    --
+    {field} ambulance_id (ID only)
+    keys_revoked_at
+  }
+}
+package "audit schema: Break-glass and audit" as auditSchema #line.dashed {
+  entity audit_record <<asr>> {
+    <b>PK seq</b>
+    --
+    at, request_id
+    user_id, ambulance_id
+    patient_ref, reason
+    flagged_for_review
+    prev_hash, hash
+  }
+  note bottom of audit_record
+  A separate role owns this schema. The
+  engine’s role may only INSERT and SELECT;
+  triggers reject UPDATE, DELETE and TRUNCATE.
+  end note
+}
+
+' ---------- foreign keys inside a schema (arrow from the referencing table) ----------
+bed_capacity -up-> hospital
+reservation -up-> bed_capacity
+vitals_entry -up-> incident
+position -up-> ambulance
+
+' ---------- one reference by ID across schemas ----------
+reservation -[dashed,norank]-> incident
+
+' ---------- layout only: three columns, tables top to bottom ----------
+hospital -[hidden]right- incident
+incident -[hidden]right- ambulance
+reservation -[hidden]down- outbox_event
+outbox_event -[hidden]down- command
+command -[hidden]down- push_registration
+vitals_entry -[hidden]down- episode_summary
+episode_summary -[hidden]down- route_quota
+position -[hidden]down- user_account
+user_account -[hidden]down- device
+device -[hidden]down- audit_record
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#EFEFEB><b> table </b>| Entity (table); PK primary key, FK foreign key |
+|<#1F4E79><color:#FFFFFF><b> table </b></color>| Entity that carries an ASR (ASR-1, 2, 3, 6) |
+|<b> [ - - - ] </b>| Schema owned by one module |
+|<b> → </b>| Foreign key inside one schema, drawn from the referencing table |
+|<b> - - → </b>| Reference by ID across schemas (one drawn) |
+|<#FBFBF7> Note | A note |
+endlegend
+@enduml

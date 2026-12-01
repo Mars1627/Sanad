@@ -1,0 +1,81 @@
+@startuml dynamic_4_override_delivery
+' RapidMed: dynamic view 4, delivery of a routing override (QAS-9)
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.3, Figure 7.
+' Render:  java -jar plantuml.jar -tpng dynamic_4_override_delivery.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+' Message labels wrap at this width
+!$DEFAULT_WRAP_WIDTH = 330
+!include <C4/C4_Sequence>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam NoteBackgroundColor #FBFBF7
+skinparam NoteBorderColor #BDBDB8
+skinparam NoteTextAlignment left
+HIDE_STEREOTYPE()
+autonumber "<b>0."
+
+' The element that carries the scenario
+AddElementTag("key", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+
+title Dynamic view 4: override delivery (QAS-9)
+
+' ---------- participants, left to right ----------
+Container(portal, "Web portal (supervisor)", "Container")
+Container_Boundary(engine, "Dispatch and routing engine")
+  Component(api, "API and access control", "Component")
+  Component(reservation, "Reservation", "Component")
+  Component(notification, "Notification", "Component", $tags="key")
+Boundary_End()
+System_Ext(fcm, "Firebase Cloud Messaging", $type="External system")
+Container(app, "Paramedic app", "Container")
+
+' ---------- messages, numbered in time order; key steps in bold blue ----------
+portal -> api : POST /ambulances/{id}/commands: override to hospital H
+api -> reservation : move the reservation to H
+reservation -[#1F4E79]> reservation : <color:#1F4E79><b>in one transaction: conditional write at H; release the old hold</b></color>
+note over reservation, notification : If H has no free bed of the type, the transaction stops: the supervisor sees “no bed at H” and nothing is sent.
+reservation -> notification : enqueue the override, in the same transaction
+notification -> notification : insert the command “sent” and an outbox event; COMMIT
+reservation --> api : moved; command ID
+api --> portal : 202 Accepted: command “sent”
+notification -> fcm : relay: wake-up with the event type and command ID only
+fcm -> app : wake-up [Web Push]
+alt receipt within 8 s
+  app -> api : GET /inbox
+  api --> app : command details: new hospital and route
+  app -> api : POST /commands/{id}/delivered (automatic receipt)
+  api -> notification : mark delivered
+  notification -[#1F4E79]> portal : <color:#1F4E79><b>SSE: “delivered”</b></color>
+  app -> api : the crew taps Acknowledge: POST /commands/{id}/ack
+  api -> notification : mark acknowledged
+  notification -> portal : SSE: “acknowledged”
+else no receipt within 8 s: the crew is offline or the wake-up is late
+  notification -[#1F4E79]> portal : <color:#1F4E79><b>SSE: “not delivered”; the supervisor uses the radio</b></color>
+  notification -> notification : repeat the wake-up every 10 s; keep the command in the inbox
+  app -> api : on reconnection or app start: GET /inbox, then the receipt (steps 10 to 14)
+end
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| The web portal and the paramedic app |
+|<#85BBF0><b> Component </b>| A module of the engine; the box around them is the engine container |
+|<#1F4E79><color:#FFFFFF><b> Key element </b></color>| Carries the scenario; its key steps are in bold blue |
+|<#999999><color:#FFFFFF><b> External system </b></color>| A system outside RapidMed |
+|<b> → </b>| Call, request or event, numbered in time order |
+|<b> - - → </b>| Reply |
+|<b> alt </b>| Frame: alternatives |
+|<#FBFBF7> Note | A note |
+endlegend
+@enduml

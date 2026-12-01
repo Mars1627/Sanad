@@ -1,0 +1,78 @@
+@startuml dynamic_1_routing_outage
+' RapidMed: dynamic view 1, Google Routes fails at peak load (QAS-2, QAS-3)
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.3, Figure 4.
+' Render:  java -jar plantuml.jar -tpng dynamic_1_routing_outage.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+' Message labels wrap at this width
+!$DEFAULT_WRAP_WIDTH = 330
+!include <C4/C4_Sequence>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam NoteBackgroundColor #FBFBF7
+skinparam NoteBorderColor #BDBDB8
+skinparam NoteTextAlignment left
+HIDE_STEREOTYPE()
+autonumber "<b>0."
+
+' The element that carries the scenario
+AddElementTag("key", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+
+title Dynamic view 1: Google Routes fails at peak load (QAS-2, QAS-3)
+
+' ---------- participants, left to right ----------
+Container(app, "Paramedic app", "Container")
+Container_Boundary(engine, "Dispatch and routing engine")
+  Component(api, "API and access control", "Component")
+  Component(ranking, "Ranking", "Component")
+  Component(reservation, "Reservation", "Component")
+  Component(routing, "Routing adapter", "Adapter", $tags="key")
+Boundary_End()
+System_Ext(routes, "Google Routes API", $type="External system")
+
+' ---------- messages, numbered in time order; key steps in bold blue ----------
+app -> api : POST /destinations: incident, position, bed type
+api -> ranking : rank(request)
+ranking -> reservation : free capacity of this bed type
+reservation --> ranking : hospitals with a free bed
+ranking -> ranking : keep the nearest 8 by straight line
+ranking -> routing : travelTimes(origin cell, 8 hospitals)
+alt breaker closed
+  routing -> routes : route matrix, coordinates only; time-out 1.5 s
+  routes -->x routing : no answer within 1.5 s
+  routing -> routing : count the failure; the third in a row opens the breaker
+else breaker open
+  routing -[#1F4E79]> routing : <color:#1F4E79><b>no call: answer at once</b></color>
+end
+routing -[#1F4E79]-> ranking : <color:#1F4E79><b>cached times up to 30 min old, else straight-line estimates; flag "estimated"</b></color>
+ranking --> api : top three, flagged "estimated"
+api -[#1F4E79]-> app : <color:#1F4E79><b>200 OK: ranked list marked "estimated", offer to reserve (within 3 s)</b></color>
+loop every 30 s while the breaker is open
+  routing -> routes : one probe call
+  note over routing, routes : The first success closes the breaker, so normal ranking is back within 60 s of recovery.
+end
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| The paramedic app |
+|<#85BBF0><b> Component </b>| A module of the engine; the box around them is the engine container |
+|<#1F4E79><color:#FFFFFF><b> Key element </b></color>| Carries the scenario; its key steps are in bold blue |
+|<#999999><color:#FFFFFF><b> External system </b></color>| A system outside RapidMed |
+|<b> → </b>| Call or request, numbered in time order |
+|<b> - - → </b>| Reply |
+|<b> - - x </b>| No answer: the call times out |
+|<b> alt, loop </b>| Frames: alternatives, and a repeated part |
+|<#FBFBF7> Note | A note |
+endlegend
+@enduml

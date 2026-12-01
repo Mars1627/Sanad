@@ -1,0 +1,75 @@
+@startuml dynamic_2_last_bed
+' RapidMed: dynamic view 2, two crews request the last bed (QAS-4)
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.3, Figure 5.
+' Render:  java -jar plantuml.jar -tpng dynamic_2_last_bed.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+' Message labels wrap at this width
+!$DEFAULT_WRAP_WIDTH = 330
+!include <C4/C4_Sequence>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam NoteBackgroundColor #FBFBF7
+skinparam NoteBorderColor #BDBDB8
+skinparam NoteTextAlignment left
+HIDE_STEREOTYPE()
+autonumber "<b>0."
+
+' The element that carries the scenario
+AddElementTag("key", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+
+title Dynamic view 2: two crews, one bed (QAS-4)
+
+' ---------- participants, left to right ----------
+Container(crewA, "Crew A app", "Container")
+Container(crewB, "Crew B app", "Container")
+Container_Boundary(engine, "Dispatch and routing engine")
+  Component(api, "API and access control", "Component")
+  Component(reservation, "Reservation", "Component", $tags="key")
+  Component(ranking, "Ranking", "Component")
+Boundary_End()
+ContainerDb(db, "RapidMed database", "PostgreSQL")
+
+' ---------- messages, numbered in time order; key steps in bold blue ----------
+crewA -> api : POST /reservations, Idempotency-Key kA
+crewB -> api : POST /reservations, Idempotency-Key kB, within 100 ms
+api -> reservation : reserve(kA) and reserve(kB), one transaction each
+reservation -[#1F4E79]> db : <color:#1F4E79><b>A: insert reservation kA (ON CONFLICT DO NOTHING); UPDATE capacity SET held = held + 1 WHERE held < available</b></color>
+reservation -> db : B: the same for kB; its UPDATE waits for A’s row lock
+db --> reservation : A: 1 row updated; COMMIT
+db -[#1F4E79]-> reservation : <color:#1F4E79><b>B: re-checks held < available on the committed row: 0 rows updated</b></color>
+reservation -> reservation : B: store the outcome “no bed” under kB; COMMIT
+reservation --> api : A: reserved. B: no bed
+api --> crewA : 201 Created: the reservation
+api -> ranking : B: next-best hospital for the same request
+ranking --> api : the next-best hospital
+api -[#1F4E79]-> crewB : <color:#1F4E79><b>409 Conflict “no bed”, with the next-best hospital (within 3 s)</b></color>
+note right of crewA : Crew A’s connection dropped before the 201 arrived, so its app sends the same request again.
+crewA -> api : POST /reservations, Idempotency-Key kA (retry)
+api -> reservation : reserve(kA)
+reservation -> db : insert kA: conflict, so read the outcome stored under kA
+db --> reservation : reserved; nothing is updated
+reservation --> api : the same reservation
+api -[#1F4E79]-> crewA : <color:#1F4E79><b>201: the same reservation; held is unchanged</b></color>
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| The app of each crew, and the database |
+|<#85BBF0><b> Component </b>| A module of the engine; the box around them is the engine container |
+|<#1F4E79><color:#FFFFFF><b> Key element </b></color>| Carries the scenario; its key steps are in bold blue |
+|<b> → </b>| Call or request, numbered in time order |
+|<b> - - → </b>| Reply |
+|<#FBFBF7> Note | A note |
+endlegend
+@enduml

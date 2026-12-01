@@ -1,0 +1,79 @@
+@startuml c4_level2_container
+' RapidMed: container diagram (C4 Level 2)
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.1, Figure 2.
+' Render:  java -jar plantuml.jar -tpng c4_level2_container.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+' Wider boxes than the Milestone 1 diagram, because these descriptions are longer
+!$DEFAULT_WRAP_WIDTH = 210
+!$REL_DESCR_MAX_CHAR_WIDTH = 22
+!$REL_TECHN_MAX_CHAR_WIDTH = 22
+!$ARROW_FONT_SIZE = 15
+!$TECHN_FONT_SIZE = 14
+
+!include <C4/C4_Container>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+HIDE_STEREOTYPE()
+
+' The container most ASRs depend on, drawn darker
+AddElementTag("key", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF", $borderThickness="3")
+
+title Container diagram for RapidMed (C4 Level 2)
+
+' ---------- people (users) ----------
+Person(coordinator, "Hospital triage coordinator", "Keeps bed availability current", $type="Person")
+Person(supervisor, "Central dispatch supervisor", "Watches the fleet; overrides routing", $type="Person")
+Person(paramedic, "Field paramedic", "Records vitals; asks for a destination", $type="Person")
+
+' ---------- the system in scope and its containers ----------
+System_Boundary(rapidmed, "RapidMed") {
+  Container(portal, "Web portal", "Container: single-page app, React and TypeScript", "Hospital view: capacity and incoming patients. Dispatch view: live map, alerts, overrides, break-glass review. Live updates over SSE.")
+  Container(app, "Paramedic app", "Container: installable web app (PWA), React and TypeScript", "Vital-signs screen, summary viewer, command inbox. Works offline: an encrypted IndexedDB store per user and an ordered outbox.")
+  Container(engine, "Dispatch and routing engine", "Container: Node.js 24 LTS, TypeScript, NestJS; a modular monolith", "Ranks hospitals, reserves beds, takes in entries, fetches summaries, writes the audit log and sends notifications. Reaches Sanad, Google Routes and FCM only through its adapters.", $tags="key")
+  ContainerDb(db, "RapidMed database", "Container: PostgreSQL 17", "One schema per module, plus an audit schema that the engine may only add to")
+}
+
+' ---------- external systems ----------
+System_Ext(fcm, "Firebase Cloud Messaging", "Wakes the paramedic app; carries an event type and an ID only", $type="External system (Google)")
+System_Ext(routes, "Google Routes API", "Traffic-aware travel times; gets coordinates only", $type="External system (Google)")
+System_Ext(sanad, "Sanad PHDMS", "Patient summaries over HL7 FHIR R4, with a rate limit", $type="External system; a mock during the course")
+
+' ---------- relationships (arrow starts at the element that starts the interaction) ----------
+Rel_D(coordinator, portal, "Uses", "browser")
+Rel_D(supervisor, portal, "Uses", "browser")
+Rel_D(paramedic, app, "Uses", "ambulance computer")
+
+Rel_D(portal, engine, "Updates capacity; sends overrides", "HTTPS, JSON; SSE")
+Rel_D(app, engine, "Sends entries; asks for beds and summaries", "HTTPS, JSON")
+Rel_D(engine, db, "Reads and writes", "SQL")
+
+Rel_U(engine, fcm, "Sends wake-ups", "HTTPS, FCM API")
+Rel_R(fcm, app, "Wake-up", "Web Push")
+Rel_R(engine, routes, "Gets travel times", "HTTPS, JSON")
+Rel(engine, sanad, "Reads summaries", "FHIR R4 over HTTPS")
+
+' FCM on the left beside the app; Google Routes and Sanad on the right beside the engine and the database
+Lay_R(paramedic, coordinator)
+Lay_R(app, portal)
+Lay_R(db, sanad)
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#08427B><color:#FFFFFF><b> Person </b></color>| A user role that works with RapidMed |
+|<#438DD5><color:#FFFFFF><b> Container </b></color>| A deployable or runnable unit of RapidMed; a cylinder is a database |
+|<#1F4E79><color:#FFFFFF><b> Key container </b></color>| The container most ASRs depend on |
+|<#999999><color:#FFFFFF><b> External system </b></color>| A software system outside RapidMed's boundary |
+|<b> [ - - - ] </b>| System boundary of RapidMed |
+|<size:26>  →</size>| Relationship, drawn from the element that starts the interaction; label: purpose [protocol] |
+endlegend
+@enduml

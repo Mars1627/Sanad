@@ -1,0 +1,103 @@
+@startuml c4_level3_component
+' RapidMed: component diagram of the dispatch and routing engine (C4 Level 3)
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.2, Figure 3.
+' Render:  java -jar plantuml.jar -tpng c4_level3_component.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+!$DEFAULT_WRAP_WIDTH = 170
+!$REL_DESCR_MAX_CHAR_WIDTH = 22
+!$REL_TECHN_MAX_CHAR_WIDTH = 22
+!$ARROW_FONT_SIZE = 15
+!$TECHN_FONT_SIZE = 14
+
+!include <C4/C4_Component>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+' Left to right, as in the context diagram. This layout turns the _U/_D/_L/_R macros
+' a quarter turn: Rel and Rel_D point right, and _L and _R keep two elements in one column.
+LAYOUT_LEFT_RIGHT()
+HIDE_STEREOTYPE()
+
+' Adapters behind ports, and the calls that reach them, drawn in dark blue
+AddElementTag("adapter", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+AddRelTag("port", $textColor="#1F4E79", $lineColor="#1F4E79", $lineThickness="3")
+AddRelTag("event", $lineStyle=DashedLine())
+
+title Component diagram for the dispatch and routing engine (C4 Level 3)
+
+' ---------- the containers that call the engine ----------
+Container(app, "Paramedic app", "Container")
+Container(portal, "Web portal", "Container")
+
+' ---------- the engine and its components ----------
+Container_Boundary(engine, "Dispatch and routing engine (Node.js, NestJS)") {
+  Component(api, "API and access control", "NestJS controllers and guards", "REST and SSE endpoints; checks tokens and roles; one error format for all endpoints")
+
+  Component(vitals, "Vitals ingest", "Component", "Idempotent receiver for queued entries; owns incidents and vital signs")
+  Component(ranking, "Ranking", "Component", "Orders hospitals by free beds of the type needed and travel time")
+  Component(reservation, "Reservation", "Component", "Capacity and reservations by conditional write, with idempotency keys")
+  Component(fleet, "Fleet tracking", "Component", "Positions and heartbeats; alert after 30 s of silence")
+  Component(notification, "Notification", "Component", "Transactional outbox, relay, SSE hub, command inbox")
+  Component(breakglass, "Break-glass and audit", "Component", "Writes the audit record first; review queries; hash chain")
+
+  Component(routing, "Routing adapter", "Adapter: travel-time port", "Time-out, circuit breaker, cache, quota guard", $tags="adapter")
+  Component(fcmAdapter, "FCM adapter", "Adapter: push port", "Sends wake-ups with no patient data", $tags="adapter")
+  Component(sanadClient, "Sanad FHIR client", "Adapter: patient-summary port", "Rate limiter, priority queue, episode cache", $tags="adapter")
+}
+
+' ---------- the database and the external systems ----------
+ContainerDb(db, "RapidMed database", "PostgreSQL 17", "One schema per part of the engine: access, ingest, fleet, reservation, routing, sanad, notify, audit. Each part reads and writes only its own, over SQL")
+System_Ext(routes, "Google Routes API", $type="External system")
+System_Ext(fcm, "Firebase Cloud Messaging", $type="External system")
+System_Ext(sanad, "Sanad PHDMS", $type="External system")
+
+' ---------- relationships (arrow starts at the caller) ----------
+Rel(app, api, "Sends entries; asks for beds and summaries", "HTTPS, JSON")
+Rel(portal, api, "Updates capacity; sends overrides", "HTTPS, JSON; SSE")
+
+Rel(api, vitals, "")
+Rel(api, ranking, "")
+Rel(api, reservation, "")
+Rel(api, fleet, "")
+Rel(api, notification, "")
+Rel(api, breakglass, "")
+
+' between modules, drawn downwards: a call, and events passed in the same transaction
+Rel_L(ranking, reservation, "")
+Rel_L(reservation, notification, "", $tags="event")
+Rel_L(fleet, notification, "", $tags="event")
+
+Rel(ranking, routing, "", $tags="port")
+Rel(notification, fcmAdapter, "", $tags="port")
+Rel(breakglass, sanadClient, "", $tags="port")
+
+Rel(engine, db, "")
+Rel(routing, routes, "Gets travel times", "HTTPS")
+Rel(fcmAdapter, fcm, "Sends wake-ups", "HTTPS")
+Rel(sanadClient, sanad, "Reads summaries", "FHIR R4")
+
+' modules from top to bottom in the order of the text
+Lay_L(vitals, ranking)
+Lay_L(reservation, fleet)
+Lay_L(notification, breakglass)
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| A container that calls the engine; a cylinder is the database |
+|<#85BBF0><b> Component </b>| A module of the engine; the box around the components is the engine container |
+|<#1F4E79><color:#FFFFFF><b> Adapter </b></color>| An adapter behind a port, the only way out to an external system |
+|<#999999><color:#FFFFFF><b> External system </b></color>| A system outside RapidMed |
+|<b> → </b>| Call or request, drawn from the caller; label: purpose [protocol]; an arrow from the engine box stands for all its parts |
+|<color:#1F4E79><b> → </b></color>| Call from a module to its port (dark blue) |
+|<b> - - → </b>| Event passed in the same transaction |
+endlegend
+@enduml

@@ -1,0 +1,72 @@
+@startuml dynamic_3_break_glass
+' RapidMed: dynamic view 3, break-glass access to a patient summary (QAS-5, QAS-6)
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.3, Figure 6.
+' Render:  java -jar plantuml.jar -tpng dynamic_3_break_glass.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+' Message labels wrap at this width
+!$DEFAULT_WRAP_WIDTH = 330
+!include <C4/C4_Sequence>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+HIDE_STEREOTYPE()
+autonumber "<b>0."
+
+' The element that carries the scenario
+AddElementTag("key", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+
+title Dynamic view 3: break-glass access (QAS-5, QAS-6)
+
+' ---------- participants, left to right ----------
+Container(app, "Paramedic app", "Container")
+Container_Boundary(engine, "Dispatch and routing engine")
+  Component(api, "API and access control", "Component")
+  Component(breakglass, "Break-glass and audit", "Component", $tags="key")
+  Component(client, "Sanad FHIR client", "Adapter")
+Boundary_End()
+ContainerDb(audit, "Audit schema", "PostgreSQL")
+System_Ext(sanad, "Sanad PHDMS", $type="Mock, FHIR R4")
+
+' ---------- messages, numbered in time order; key steps in bold blue ----------
+app -> api : POST /summaries/break-glass: patient, incident, reason
+api -> api : check the token, the role “paramedic” and that a reason is given
+break no reason given
+  api --> app : 400 “reason required”; nothing is opened
+end
+api -> breakglass : open(user, ambulance, patient, reason)
+breakglass -[#1F4E79]> audit : <color:#1F4E79><b>INSERT the audit record, with the previous row’s hash, flagged for review; COMMIT</b></color>
+break the audit write fails
+  breakglass --> api : refused: no audit record
+  api --> app : 503, fail closed: the app shows “summary unavailable”
+end
+breakglass -> client : summary(patient, purpose: emergency treatment)
+client -> client : cached for this incident? answer from the cache; else use a request slot kept for break-glass
+client -> sanad : GET AllergyIntolerance, Condition, MedicationStatement, with client credentials, user and purpose
+sanad --> client : FHIR R4 bundles
+client -> client : map to the internal summary; cache it, encrypted, until 24 h after handover
+client --> breakglass : emergency summary
+breakglass --> api : the summary
+api -[#1F4E79]-> app : <color:#1F4E79><b>200 OK: the summary (within 3 s)</b></color>
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| The paramedic app, and the database's audit schema |
+|<#85BBF0><b> Component </b>| A module or adapter of the engine; the box around them is the engine container |
+|<#1F4E79><color:#FFFFFF><b> Key element </b></color>| Carries the scenario; its key steps are in bold blue |
+|<#999999><color:#FFFFFF><b> External system </b></color>| Sanad, or its mock during the course |
+|<b> → </b>| Call or request, numbered in time order |
+|<b> - - → </b>| Reply |
+|<b> break </b>| Frame: the flow ends there when its condition holds |
+endlegend
+@enduml
