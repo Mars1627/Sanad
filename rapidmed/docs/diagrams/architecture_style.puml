@@ -1,0 +1,97 @@
+@startuml architecture_style
+' RapidMed: the chosen style, a modular monolith with ports and adapters
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 2.2, Figure 1.
+' Render:  java -jar plantuml.jar -tpng architecture_style.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+!$DEFAULT_WRAP_WIDTH = 200
+!$REL_DESCR_MAX_CHAR_WIDTH = 24
+!$REL_TECHN_MAX_CHAR_WIDTH = 24
+!$ARROW_FONT_SIZE = 15
+!$TECHN_FONT_SIZE = 14
+
+!include <C4/C4_Component>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+' Left to right, as in the context diagram. This layout turns the _U/_D/_L/_R macros
+' a quarter turn: Rel and Rel_D point right, and _L and _R keep two elements in one column.
+LAYOUT_LEFT_RIGHT()
+HIDE_STEREOTYPE()
+
+' Adapters behind ports, and the calls that reach them, drawn in dark blue
+AddElementTag("adapter", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+AddRelTag("port", $textColor="#1F4E79", $lineColor="#1F4E79", $lineThickness="3")
+
+title Chosen style: a modular monolith with ports and adapters
+
+' ---------- the two clients ----------
+Container(app, "Paramedic app", "Offline-first rich client", "Records and reads without a signal; keeps entries on the device and sends them in order")
+Container(portal, "Web portal", "Thin client in the browser", "Hospital view for coordinators; dispatch view for supervisors")
+
+' ---------- one deployable engine ----------
+Container_Boundary(engine, "Dispatch and routing engine: one deployable unit") {
+  Component(api, "API and access control", "", "REST and Server-Sent Events; sign-in; role checks")
+
+  Boundary(modules, "Domain modules: each owns its data; none imports an outside SDK or FHIR types") {
+    Component(vitals, "Vitals ingest")
+    Component(ranking, "Ranking")
+    Component(reservation, "Reservation")
+    Component(fleet, "Fleet tracking")
+    Component(notification, "Notification")
+    Component(breakglass, "Break-glass and audit")
+  }
+
+  Boundary(ports, "Ports at the edge of the engine, one adapter behind each") {
+    Component(routing, "Routing adapter", "travel-time port", $tags="adapter")
+    Component(fcmAdapter, "FCM adapter", "push port", $tags="adapter")
+    Component(sanadClient, "Sanad FHIR client", "patient-summary port", $tags="adapter")
+  }
+}
+
+' ---------- outside the engine ----------
+ContainerDb(db, "RapidMed database", "PostgreSQL")
+System_Ext(routes, "Google Routes API", $type="External system")
+System_Ext(fcm, "Firebase Cloud Messaging", $type="External system")
+System_Ext(sanad, "Sanad PHDMS", $type="External system")
+
+' ---------- relationships (arrow starts at the caller) ----------
+Rel(app, api, "Calls", "HTTPS, JSON")
+Rel(portal, api, "Calls; receives live updates", "HTTPS, JSON and SSE")
+Rel(api, modules, "In-process calls")
+
+Rel(ranking, routing, "", $tags="port")
+Rel(notification, fcmAdapter, "", $tags="port")
+Rel(breakglass, sanadClient, "", $tags="port")
+
+Rel(modules, db, "Each module: its own schema", "SQL")
+Rel(routing, routes, "Coordinates only")
+Rel(fcmAdapter, fcm, "No patient data")
+Rel(sanadClient, sanad, "Patient summaries", "FHIR R4")
+
+' modules from top to bottom in the order of the text; the database in the column of the external systems
+Lay_L(vitals, ranking)
+Lay_L(ranking, reservation)
+Lay_L(reservation, fleet)
+Lay_L(fleet, notification)
+Lay_L(notification, breakglass)
+Lay_L(db, routes)
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Client </b></color>| A client of the engine; a cylinder is the database |
+|<#85BBF0><b> Module </b>| A part of the engine; a box around elements groups them |
+|<#1F4E79><color:#FFFFFF><b> Adapter </b></color>| An adapter behind a port |
+|<#999999><color:#FFFFFF><b> External system </b></color>| A system outside RapidMed |
+|<b> → </b>| Call, drawn from the caller; an arrow to or from a box stands for every element in it |
+|<color:#1F4E79><b> → </b></color>| Call from a module to its port (dark blue) |
+endlegend
+@enduml
