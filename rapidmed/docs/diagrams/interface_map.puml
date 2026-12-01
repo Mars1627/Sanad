@@ -1,0 +1,91 @@
+@startuml interface_map
+' RapidMed: interface map, the interfaces I1 to I8 and which of them carry patient data
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 4, Figure 10.
+' Render:  java -jar plantuml.jar -tpng interface_map.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+!$DEFAULT_WRAP_WIDTH = 190
+!$REL_DESCR_MAX_CHAR_WIDTH = 22
+!$REL_TECHN_MAX_CHAR_WIDTH = 22
+!$ARROW_FONT_SIZE = 15
+!$TECHN_FONT_SIZE = 14
+
+!include <C4/C4_Component>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+' Left to right, as in the context diagram. This layout turns the _U/_D/_L/_R macros
+' a quarter turn: Rel and Rel_D point right, and _L and _R keep two elements in one column.
+LAYOUT_LEFT_RIGHT()
+HIDE_STEREOTYPE()
+
+' Patient data: the one adapter whose interface carries it, and every interface that carries it
+AddElementTag("patient", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+AddRelTag("patient", $textColor="#1F4E79", $lineColor="#1F4E79", $lineThickness="3")
+
+title Interface map: I1 to I8, and which of them carry patient data
+
+' ---------- callers of the engine ----------
+System_Ext(monitor, "Health monitor", "Polls /health every 30 s; alerts the team", $type="Outside process")
+Container(portal, "Web portal", "Single-page app", "Hospital view and dispatch view")
+Container(app, "Paramedic app", "PWA", "Records offline; sends entries in order; command inbox")
+
+' ---------- the engine ----------
+Container_Boundary(engine, "Dispatch and routing engine (Node.js 24, NestJS)") {
+  Component(api, "API and access control", "", "Sign-in, the REST endpoints of Table 10 and the event stream; checks the token, role and device on every request")
+  Component(mods, "Six domain modules", "Components (Figure 3)", "Vitals ingest, Ranking, Reservation, Fleet tracking, Notification, and Break-glass and audit. Each calls an outside service only through a port")
+  Component(fcmAdapter, "FCM adapter", "Push port", "sendWakeUp(registration, event)")
+  Component(routing, "Routing adapter", "Travel-time port", "travelTimes(origin, hospitals)")
+  Component(sanadClient, "Sanad FHIR client", "Patient-summary port", "getSummary(request); setPurgeTime(incident, at)", $tags="patient")
+}
+
+' ---------- the database and the external systems ----------
+ContainerDb(db, "RapidMed database", "PostgreSQL 17", "One schema per module; insert-only audit schema")
+System_Ext(fcm, "Firebase Cloud Messaging", "Delivers wake-ups to the app", $type="External system (Google)")
+System_Ext(routes, "Google Routes API", "Route matrix: coordinates in, travel times out", $type="External system (Google)")
+System_Ext(sanad, "Sanad PHDMS", "Emergency summaries over FHIR R4, within a rate limit", $type="External system; a mock during the course")
+
+' ---------- the interfaces I1 to I8 (arrow starts at the caller) ----------
+Rel(app, api, "I1 Calls the app API", "HTTPS, JSON", $tags="patient")
+Rel(portal, api, "I2 Calls the portal API", "HTTPS, JSON", $tags="patient")
+Rel(portal, api, "I3 Opens the event stream", "SSE")
+Rel(fcmAdapter, fcm, "I4 Sends wake-ups", "FCM HTTP v1 API")
+Rel(routing, routes, "I5 Gets travel times", "HTTPS, JSON")
+Rel(sanadClient, sanad, "I6 Reads summaries", "FHIR R4 batch, SMART token", $tags="patient")
+Rel(monitor, api, "I7 Polls health", "HTTPS")
+Rel(mods, db, "I8 Reads and writes", "SQL", $tags="patient")
+
+
+' ---------- calls inside the engine (no label) ----------
+Rel(api, mods, "")
+Rel(mods, fcmAdapter, "")
+Rel(mods, routing, "")
+Rel(mods, sanadClient, "")
+
+' FCM wakes the app. Rel_Back keeps the app in the left-hand column; the arrow still points from FCM to the app.
+Rel_Back(app, fcm, "Wake-up", "Web Push")
+
+' one column for the callers and one for the adapters
+Lay_L(monitor, portal)
+Lay_L(portal, app)
+Lay_L(routing, sanadClient)
+Lay_L(sanadClient, fcmAdapter)
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| A container; a cylinder is the database |
+|<#85BBF0><b> Component </b>| A component inside the engine; the box around them is the engine container |
+|<#1F4E79><color:#FFFFFF><b> Adapter </b></color>| The one adapter whose interface carries patient data |
+|<#999999><color:#FFFFFF><b> External </b></color>| An external system, or an outside process |
+|<color:#1F4E79><b> → </b></color>| Interface that carries patient data (dark blue) |
+|<b> → </b>| Interface with no patient data; arrows with no label are calls inside the engine |
+endlegend
+@enduml

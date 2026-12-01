@@ -1,6 +1,8 @@
 @startuml c4_level1_context
 ' RapidMed: system context diagram (C4 Level 1)
 ' CSE4203 Principles of Software Architecture, Milestone 1, Section 3.
+' Updated for Milestone 2 (Section 1.3, Table 3, "Portal updates" row): FCM now only wakes the paramedic app,
+' with no patient data; the portal gets live updates from RapidMed over Server-Sent Events.
 ' Render:  java -jar plantuml.jar -tpng c4_level1_context.puml
 ' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
 
@@ -42,7 +44,7 @@ Rel(supervisor, rapidmed, "Monitors fleet and capacity, overrides routing", "web
 
 Rel(rapidmed, routes, "Gets traffic-aware travel times and routes", "HTTPS, JSON")
 Rel(rapidmed, phdms, "Reads patient summaries", "FHIR R4 REST, JSON")
-Rel(rapidmed, fcm, "Pushes alerts to ambulance computers and the portal", "HTTPS")
+Rel(rapidmed, fcm, "Sends wake-ups with no patient data to the paramedic app", "HTTPS")
 
 ' ---------- legend (written out so that every symbol is explained) ----------
 skinparam LegendBackgroundColor #FFFFFF

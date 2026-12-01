@@ -1,0 +1,91 @@
+@startuml c4_deployment
+' RapidMed: deployment diagram for the demonstration environment
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 3.4, Figure 8.
+' Render:  java -jar plantuml.jar -tpng c4_deployment.puml
+' Uses the C4-PlantUML library that ships with PlantUML (!include <C4/...>).
+
+!$DEFAULT_WRAP_WIDTH = 200
+!$REL_DESCR_MAX_CHAR_WIDTH = 24
+!$REL_TECHN_MAX_CHAR_WIDTH = 24
+!$ARROW_FONT_SIZE = 15
+!$TECHN_FONT_SIZE = 14
+
+!include <C4/C4_Deployment>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+' Left to right, as in the context diagram. This layout turns the _U/_D/_L/_R macros
+' a quarter turn: Rel and Rel_D point right, and _L and _R keep two elements in one column.
+LAYOUT_LEFT_RIGHT()
+HIDE_STEREOTYPE()
+
+' The container most quality requirements depend on, and the connection used only in tests
+AddElementTag("key", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF")
+AddRelTag("test", $lineStyle=DashedLine())
+
+title Deployment diagram for the demonstration environment
+
+' ---------- the clients' devices ----------
+Deployment_Node_L(workstation, "Hospital and dispatch workstations", "Device: desktop PC") {
+  Deployment_Node_L(browser, "Web browser", "Execution environment") {
+    Container(portal, "Web portal", "Single-page app")
+  }
+}
+Deployment_Node_L(ambulance, "Ambulance computer", "Device: tablet or laptop in each ambulance, on mobile data") {
+  Deployment_Node_L(chromium, "Chromium-based browser", "Execution environment") {
+    Container(app, "Paramedic app", "PWA, installed from the host", "Service worker; IndexedDB store encrypted per user (Web Crypto)")
+  }
+}
+
+' ---------- the host that runs RapidMed ----------
+Deployment_Node_L(host, "Demonstration host", "Virtual machine, always on", "Ubuntu 24.04 LTS") {
+  Deployment_Node_L(docker, "Docker Engine", "Execution environment", "Services from one Compose file") {
+    Container(proxy, "Reverse proxy", "Caddy", "TLS on port 443; serves the app and portal files; forwards /api and /events")
+    Container(engine, "Dispatch and routing engine", "Node.js 24, one instance", "Docker restarts it if the process exits; /health is polled every 30 s", $tags="key")
+    ContainerDb(db, "RapidMed database", "PostgreSQL 17, persistent volume", "Nightly pg_dump, copied off the host")
+    Container_Ext(sanadMock, "Sanad mock", "Test and demo", "Synthea patients; counts requests")
+    Container_Ext(routesMock, "Routes mock", "Test only", "Fixed delay, or fails on command")
+  }
+}
+
+' ---------- external systems, with their providers ----------
+System_Ext(routes, "Google Routes API", $type="External system: Google Cloud")
+System_Ext(fcm, "Firebase Cloud Messaging", $type="External system: Google Cloud")
+System_Ext(actions, "GitHub Actions", "Builds and tests each push; checks module dependencies", $type="CI service: GitHub")
+
+' ---------- network connections (arrow starts at the side that opens the connection) ----------
+Rel(portal, proxy, "HTTPS 443")
+Rel(app, proxy, "HTTPS 443 over mobile data")
+Rel(proxy, engine, "HTTP")
+Rel(engine, db, "SQL, port 5432")
+Rel(engine, sanadMock, "")
+Rel(engine, routesMock, "", $tags="test")
+Rel(engine, routes, "HTTPS")
+Rel(engine, fcm, "HTTPS")
+' FCM wakes the app. Rel_Back keeps the app in the left-hand column; the arrow still points from FCM to the app.
+Rel_Back(app, fcm, "Wake-up", "Web Push, through the browser’s push service")
+
+' the external systems in a column of their own, to the right of the host
+Lay_D(db, routes)
+Lay_D(db, fcm)
+Lay_L(routes, actions)
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#FFFFFF><b> Node </b>| A device, virtual machine or runtime; nodes nest |
+|<#438DD5><color:#FFFFFF><b> Container </b></color>| A container deployed on a node; a cylinder is the database, on a persistent volume |
+|<#1F4E79><color:#FFFFFF><b> Key container </b></color>| The container most ASRs depend on |
+|<#999999><color:#FFFFFF><b> External system </b></color>| A system outside RapidMed; its provider is named in brackets |
+|<#B3B3B3><color:#FFFFFF><b> Mock </b></color>| A container that stands in for an external system |
+|<b> → </b>| Network connection, drawn from the side that opens it; label: protocol and port |
+|<b> - - → </b>| Connection in the test configuration only |
+endlegend
+@enduml
