@@ -1,0 +1,41 @@
+@startuml risk_map
+' RapidMed: risk map, the twelve risks of Table 16 placed by likelihood and impact
+' CSE4203 Principles of Software Architecture, Milestone 2, Section 7.1, Figure 11.
+' Render:  java -jar plantuml.jar -tpng risk_map.puml
+' Likelihood and impact are the team's assessment. Severity is high when both ratings are at least
+' medium and one is high, low when both are at most medium and one is low, and medium otherwise.
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 16
+skinparam titleFontSize 20
+skinparam dpi 200
+skinparam shadowing false
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #FFFFFF
+}
+
+title Risk map: the risks of Table 16 by likelihood and impact
+
+' Cell colours: high severity #DCE6F1 (risk numbers in dark blue), medium #F2F2EF, low white
+rectangle riskGrid [
+<#FFFFFF,#8A8A86>|=  |= Low impact |= Medium impact |= High impact |
+|= High likelihood |<#F2F2EF> <i>none</i> |<#DCE6F1> <color:#1F4E79><b>R-9</b></color> Over-commitment and stale holds |<#DCE6F1> <color:#1F4E79><b>R-3</b></color> Sanad offline or refuses break-glass |
+|= Medium likelihood |<#FFFFFF> <i>none</i> |<#F2F2EF> <b>R-1</b> Single-process blast radius \n <b>R-6</b> FCM wake-up late or dropped \n <b>R-8</b> An estimate picks a slower hospital \n <b>R-10</b> A restart empties the limiter and timers \n <b>R-11</b> Per-device numbering stalls the outbox |<#DCE6F1> <color:#1F4E79><b>R-4</b></color> Real Sanad’s blockchain latency \n <color:#1F4E79><b>R-5</b></color> Cached data on an offline shared tablet \n <color:#1F4E79><b>R-12</b></color> Our reading of the law may be wrong |
+|= Low likelihood |<#FFFFFF> <i>none</i> |<#FFFFFF> <i>none</i> |<#F2F2EF> <b>R-2</b> Break-glass fails closed \n <b>R-7</b> A hung engine stays down |
+]
+
+' ---------- legend (written out so that every symbol is explained) ----------
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 15
+
+legend bottom left
+<b><size:16>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#DCE6F1>         | High severity: both ratings at least medium, one high (risk numbers in dark blue) |
+|<#F2F2EF>         | Medium severity |
+|<#FFFFFF>         | Low severity |
+|<b> R-n </b>| A risk, by its number in Table 16 |
+endlegend
+@enduml
