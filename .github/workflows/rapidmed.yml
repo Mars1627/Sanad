@@ -1,0 +1,77 @@
+# CI for the RapidMed prototype in rapidmed/ (CSE4203 Milestone 3).
+# Runs on every pull request and every push to main that changes rapidmed/.
+#   unit:        type-check, build every package, run the unit tests (no database)
+#   integration: the engine's API tests against a real PostgreSQL 17
+name: RapidMed CI
+
+on:
+  push:
+    branches: [main]
+    paths: ['rapidmed/**', '.github/workflows/rapidmed.yml']
+  pull_request:
+    paths: ['rapidmed/**', '.github/workflows/rapidmed.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rapidmed-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: rapidmed
+
+jobs:
+  unit:
+    name: Build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          # The pnpm version comes from "packageManager" in this file.
+          package_json_file: rapidmed/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: rapidmed/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+  integration:
+    name: API tests with PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rapidmed
+          POSTGRES_PASSWORD: rapidmed
+          POSTGRES_DB: rapidmed
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rapidmed -d rapidmed"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # Each test file makes its own empty database on this server and drops it afterwards.
+      DATABASE_URL: postgres://rapidmed:rapidmed@localhost:5432/rapidmed
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: rapidmed/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: rapidmed/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:e2e
