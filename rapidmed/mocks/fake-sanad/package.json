@@ -1,0 +1,11 @@
+{
+  "name": "@rapidmed/fake-sanad",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stand-in for Sanad PHDMS (FHIR R4), for tests and demos (owner: Marwan)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.ts",
+    "dev": "node --watch server.ts"
+  }
+}
