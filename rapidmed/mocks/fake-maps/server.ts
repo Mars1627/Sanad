@@ -1,14 +1,29 @@
 /**
- * Fake maps service: a stand-in for the Google Routes API (SAD Table 12, I5).
- * Owner: Ziad. This is only the starting frame; see README.md for what to add.
+ * Fake maps service: a stand-in for the Google Routes API route matrix (SAD Table 12, I5).
+ * Owner: Omar (Feature 1). It answers in Google's shape, and a test or a demo can
+ * switch it off or slow it down on purpose (QAS-2) and count the calls it got.
  *
  * Run: node server.ts   (Node 22.18+ runs TypeScript directly)
+ *   PORT      port to listen on (default 4001; 0 picks a free one and prints it)
+ *   MODE      up | slow | down at start (default up)
+ *   DELAY_MS  wait this long before each answer (default 0; "slow" waits 5000 unless set)
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-
-const port = Number(process.env.PORT ?? 4001);
+import type { AddressInfo } from 'node:net';
 
 type LatLon = { lat: number; lon: number };
+type Mode = 'up' | 'slow' | 'down';
+
+const MODES: Mode[] = ['up', 'slow', 'down'];
+const SLOW_DELAY_MS = 5000;
+
+const state = {
+  mode: (MODES.includes(process.env.MODE as Mode) ? process.env.MODE : 'up') as Mode,
+  delayMs: Number(process.env.DELAY_MS ?? 0),
+  /** Route-matrix calls received, and their elements (origins x destinations). */
+  requests: 0,
+  elements: 0,
+};
 
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -31,27 +46,81 @@ function distanceM(a: LatLon, b: LatLon): number {
   return 2 * r * Math.asin(Math.sqrt(h));
 }
 
+/** Reads { waypoint: { location: { latLng: { latitude, longitude } } } }. */
+function point(waypoint: unknown): LatLon {
+  const latLng = (waypoint as { waypoint?: { location?: { latLng?: { latitude?: number; longitude?: number } } } })?.waypoint?.location?.latLng;
+  if (typeof latLng?.latitude !== 'number' || typeof latLng?.longitude !== 'number') {
+    throw new Error('Each waypoint needs location.latLng.latitude and longitude');
+  }
+  return { lat: latLng.latitude, lon: latLng.longitude };
+}
+
+/** Like Google: one element per origin and destination; proto3 JSON leaves out zero indexes. */
+function routeMatrix(body: { origins?: unknown[]; destinations?: unknown[] }): unknown[] {
+  const origins = (body.origins ?? []).map(point);
+  const destinations = (body.destinations ?? []).map(point);
+  if (origins.length === 0 || destinations.length === 0) throw new Error('Send at least one origin and one destination');
+  const elements: unknown[] = [];
+  origins.forEach((origin, originIndex) => {
+    destinations.forEach((destination, destinationIndex) => {
+      const metres = distanceM(origin, destination) * 1.3; // roads are longer than a straight line
+      const seconds = Math.round(metres / 11); // about 40 km/h in city traffic
+      elements.push({
+        ...(originIndex ? { originIndex } : {}),
+        ...(destinationIndex ? { destinationIndex } : {}),
+        status: {},
+        condition: 'ROUTE_EXISTS',
+        distanceMeters: Math.round(metres),
+        duration: `${seconds}s`,
+      });
+    });
+  });
+  return elements;
+}
+
 const server = createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return send(res, 200, { status: 'ok', service: 'fake-maps' });
+      return send(res, 200, { status: 'ok', service: 'fake-maps', mode: state.mode });
     }
 
-    // Same idea as Google's computeRouteMatrix: one origin, many destinations.
+    // Test and demo switches (not part of Google's API).
+    if (req.method === 'GET' && req.url === '/stats') {
+      return send(res, 200, { mode: state.mode, delay_ms: state.delayMs, requests: state.requests, elements: state.elements });
+    }
+    if (req.method === 'POST' && req.url === '/control') {
+      const body = (await readJson(req)) as { mode?: Mode; delay_ms?: number; reset_stats?: boolean };
+      if (body.mode !== undefined) {
+        if (!MODES.includes(body.mode)) return send(res, 400, { error: `mode must be one of ${MODES.join(', ')}` });
+        state.mode = body.mode;
+      }
+      if (body.delay_ms !== undefined) state.delayMs = Math.max(0, Number(body.delay_ms) || 0);
+      if (body.reset_stats) Object.assign(state, { requests: 0, elements: 0 });
+      console.log(`fake-maps: mode ${state.mode}, delay ${state.delayMs} ms`);
+      return send(res, 200, { mode: state.mode, delay_ms: state.delayMs, requests: state.requests, elements: state.elements });
+    }
+
     if (req.method === 'POST' && req.url === '/distanceMatrix/v2:computeRouteMatrix') {
-      const body = (await readJson(req)) as { origin: LatLon; destinations: LatLon[] };
-      const rows = body.destinations.map((destination, index) => {
-        const metres = distanceM(body.origin, destination) * 1.3; // roads are longer than a straight line
-        const seconds = Math.round(metres / 11); // about 40 km/h in city traffic
-        return { originIndex: 0, destinationIndex: index, distanceMeters: Math.round(metres), duration: `${seconds}s` };
-      });
-      return send(res, 200, rows);
+      const body = (await readJson(req)) as { origins?: unknown[]; destinations?: unknown[] };
+      state.requests += 1;
+      state.elements += (body.origins?.length ?? 0) * (body.destinations?.length ?? 0);
+      if (state.mode === 'down') return send(res, 503, { error: { code: 503, message: 'The service is currently unavailable.', status: 'UNAVAILABLE' } });
+      if (!req.headers['x-goog-fieldmask']) {
+        return send(res, 400, { error: { code: 400, message: 'FieldMask is a required parameter.', status: 'INVALID_ARGUMENT' } });
+      }
+      const elements = routeMatrix(body);
+      const delay = state.mode === 'slow' && state.delayMs === 0 ? SLOW_DELAY_MS : state.delayMs;
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!res.destroyed) send(res, 200, elements);
+      return;
     }
 
     send(res, 404, { error: 'not found' });
   } catch (error) {
-    send(res, 400, { error: String(error) });
+    send(res, 400, { error: { code: 400, message: String(error instanceof Error ? error.message : error), status: 'INVALID_ARGUMENT' } });
   }
 });
 
-server.listen(port, () => console.log(`fake-maps listening on port ${port}`));
+server.listen(Number(process.env.PORT ?? 4001), () => {
+  console.log(`fake-maps listening on port ${(server.address() as AddressInfo).port} (mode ${state.mode})`);
+});

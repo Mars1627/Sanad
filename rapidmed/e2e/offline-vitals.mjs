@@ -52,7 +52,8 @@ try {
   step(`Case ${incidentId.slice(0, 8)} opened with triage 2 and one reading`);
 
   await app.getByText('Find hospitals').click();
-  await app.locator('.option', { hasText: 'Hospital 1' }).getByRole('button', { name: 'Hold a bed' }).click();
+  // Exact name: "Hospital 11" is also among the top three from downtown.
+  await app.locator('.option').filter({ has: app.getByText('Hospital 1', { exact: true }) }).getByRole('button', { name: 'Hold a bed' }).click();
   await app.getByText('Bed held at Hospital 1').waitFor();
   const card = portal.locator(`.patient[data-incident="${incidentId}"]`);
   await card.getByText('Triage 2').waitFor({ timeout: 10_000 });

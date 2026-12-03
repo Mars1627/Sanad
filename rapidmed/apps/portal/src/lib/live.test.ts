@@ -1,4 +1,4 @@
-import { shouldReload } from './live.js';
+import { shouldReload, shouldReloadBeds } from './live.js';
 
 describe('shouldReload', () => {
   const onList = new Set(['incident-a']);
@@ -19,5 +19,18 @@ describe('shouldReload', () => {
 
   it('ignores events for other screens', () => {
     expect(shouldReload('capacity.changed', { hospital_id: 'h-01' }, 'h-01', onList)).toBe(false);
+  });
+});
+
+describe('shouldReloadBeds', () => {
+  it('reloads after (re)connecting, and when the beds or holds of this hospital change', () => {
+    expect(shouldReloadBeds('ready', {}, 'h-01')).toBe(true);
+    expect(shouldReloadBeds('capacity.changed', { hospital_id: 'h-01' }, 'h-01')).toBe(true);
+    expect(shouldReloadBeds('reservation.changed', { hospital_id: 'h-01', incident_id: 'x' }, 'h-01')).toBe(true);
+  });
+
+  it('ignores other hospitals and other events', () => {
+    expect(shouldReloadBeds('capacity.changed', { hospital_id: 'h-02' }, 'h-01')).toBe(false);
+    expect(shouldReloadBeds('incident.changed', { incident_id: 'x' }, 'h-01')).toBe(false);
   });
 });

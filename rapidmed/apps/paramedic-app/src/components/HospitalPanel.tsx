@@ -1,33 +1,46 @@
 import type { BedType, LatLon, RankedHospital } from '@rapidmed/contracts';
 import { useState } from 'react';
-import { ApiError, findDestinations, NetworkError, reserveBed } from '../api.js';
+import { ApiError, findDestinations, NetworkError, noBedProblem, releaseBed, reserveBed } from '../api.js';
 import { useApp } from '../app-state.js';
 import { clock, minutes } from '../lib/format.js';
-import { type CaseNote, saveNote } from '../lib/notes.js';
+import { type CaseNote, deleteNote, saveNote } from '../lib/notes.js';
+import { Confirm } from './Confirm.js';
 
-/** Used when the tablet cannot tell where it is (a demo point in Alexandria). */
+/** Used when the tablet cannot tell where it is (a demo point downtown in Alexandria). */
 const DEMO_LOCATION: LatLon = { lat: 31.2001, lon: 29.9187 };
 
+const BED_NAMES: Record<BedType, string> = { general: 'General bed', icu: 'ICU bed', resuscitation: 'Resuscitation bay' };
+
 /**
- * A simple stand-in for Feature 1 (Ziad: US-03, US-05) so a case can reach a hospital's
- * incoming list: ask for the top 3 hospitals, then hold a bed at one. Ziad's screen replaces it.
- * Needs a signal: holding a bed is the one step that cannot happen offline.
+ * Choose a hospital and hold a bed there (Feature 1: US-03, US-05). The engine
+ * ranks the three best hospitals with a free bed of the type needed; times are
+ * marked "estimated" when the maps service is not answering (QAS-2). Holding is
+ * the one step that needs a signal (ADR-002). If another crew took the last bed,
+ * the answer names the next-best hospital, and one tap holds a bed there (QAS-4).
  */
 export function HospitalPanel({ incidentId, note }: { incidentId: string; note: CaseNote | undefined }) {
   const app = useApp();
   const [bedType, setBedType] = useState<BedType>('general');
   const [options, setOptions] = useState<RankedHospital[] | null>(null);
+  const [estimated, setEstimated] = useState(false);
+  const [position, setPosition] = useState<LatLon | null>(null);
+  const [nextBest, setNextBest] = useState<{ full: string; hospital: RankedHospital | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmRelease, setConfirmRelease] = useState(false);
   // One key per attempt: a retry of the same hold never holds two beds (ADR-002).
   const [holdKey, setHoldKey] = useState(() => crypto.randomUUID());
 
   async function find() {
     setBusy(true);
     setError(null);
+    setNextBest(null);
     try {
-      const answer = await findDestinations({ incident_id: incidentId, location: await whereAmI(), bed_type: bedType }, app.session.token);
+      const location = await whereAmI();
+      const answer = await findDestinations({ incident_id: incidentId, location, bed_type: bedType }, app.session.token);
+      setPosition(location);
       setOptions(answer.hospitals);
+      setEstimated(answer.estimated);
     } catch (e) {
       setError(explain(e));
     } finally {
@@ -39,7 +52,11 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
     setBusy(true);
     setError(null);
     try {
-      const held = await reserveBed({ incident_id: incidentId, hospital_id: hospital.hospital_id, bed_type: bedType }, app.session.token, holdKey);
+      const held = await reserveBed(
+        { incident_id: incidentId, hospital_id: hospital.hospital_id, bed_type: bedType, ...(position ? { location: position } : {}) },
+        app.session.token,
+        holdKey,
+      );
       await saveNote(app.db, app.session, incidentId, {
         hospital_id: held.hospital_id,
         hospital_name: hospital.name,
@@ -49,7 +66,32 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
         estimated: hospital.estimated,
       });
       setOptions(null);
+      setNextBest(null);
       setHoldKey(crypto.randomUUID());
+      app.refresh();
+    } catch (e) {
+      const noBed = noBedProblem(e);
+      if (noBed) {
+        // The key now stands for "no bed here", so the next attempt needs a new one.
+        setHoldKey(crypto.randomUUID());
+        setOptions(null);
+        setNextBest({ full: hospital.name, hospital: noBed.next_best_hospital });
+      } else {
+        setError(explain(e));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function giveBack() {
+    if (!note) return;
+    setConfirmRelease(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await releaseBed(note.reservation_id, app.session.token);
+      await deleteNote(app.db, app.session.user.user_id, incidentId);
       app.refresh();
     } catch (e) {
       setError(explain(e));
@@ -67,6 +109,22 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
           {note.estimated ? ' (estimate)' : ''}.
         </p>
         <p className="muted">The hospital sees this patient and every reading you save.</p>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <button onClick={() => setConfirmRelease(true)} disabled={busy || !app.online}>
+          Give the bed back
+        </button>
+        {confirmRelease && (
+          <Confirm title="Give the bed back?" confirmLabel="Give it back" onConfirm={() => void giveBack()} onCancel={() => setConfirmRelease(false)}>
+            <p>
+              {note.hospital_name} will stop expecting this patient, and another crew can take the bed. You can choose a hospital
+              again afterwards.
+            </p>
+          </Confirm>
+        )}
       </section>
     );
   }
@@ -74,12 +132,14 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
   return (
     <section className="card">
       <h2>Hospital</h2>
-      <p className="muted">Stand-in until Feature 1 (Ziad). Needs a signal.</p>
+      <p className="muted">Needs a signal. Without one, call the hospital on the radio.</p>
       <div className="row">
-        <select value={bedType} onChange={(e) => setBedType(e.target.value as BedType)} aria-label="Bed type">
-          <option value="general">General bed</option>
-          <option value="icu">ICU bed</option>
-          <option value="resuscitation">Resuscitation bay</option>
+        <select value={bedType} onChange={(e) => setBedType(e.target.value as BedType)} aria-label="Bed type" disabled={busy}>
+          {(Object.keys(BED_NAMES) as BedType[]).map((type) => (
+            <option key={type} value={type}>
+              {BED_NAMES[type]}
+            </option>
+          ))}
         </select>
         <button className="big" onClick={find} disabled={busy || !app.online}>
           {busy && !options ? 'Searching…' : 'Find hospitals'}
@@ -90,22 +150,45 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
           {error}
         </p>
       )}
-      {options && options.length === 0 && <p>No hospital has a free bed of this type.</p>}
-      {options?.map((hospital) => (
-        <div key={hospital.hospital_id} className="option">
-          <div>
-            <strong>{hospital.name}</strong>
-            <div className="muted">
-              {minutes(hospital.travel_time_s)}
-              {hospital.estimated ? ' (estimate)' : ''} · {hospital.free_beds} free
-            </div>
-          </div>
-          <button className="primary" disabled={busy} onClick={() => reserve(hospital)}>
-            Hold a bed
-          </button>
+      {nextBest && (
+        <div className="notice" role="alert">
+          <p>
+            <strong>{nextBest.full} has no {BED_NAMES[bedType].toLowerCase()} left.</strong> Another crew took the last one.
+          </p>
+          {nextBest.hospital ? (
+            <HospitalOption hospital={nextBest.hospital} busy={busy} label="Hold a bed here" onHold={reserve} />
+          ) : (
+            <p>No other hospital has one free. Call dispatch on the radio.</p>
+          )}
         </div>
+      )}
+      {options && estimated && (
+        <p className="notice">The maps service is not answering, so travel times are estimates.</p>
+      )}
+      {options && options.length === 0 && <p>No hospital has a free {BED_NAMES[bedType].toLowerCase()}.</p>}
+      {options?.map((hospital) => (
+        <HospitalOption key={hospital.hospital_id} hospital={hospital} busy={busy} label="Hold a bed" onHold={reserve} />
       ))}
     </section>
+  );
+}
+
+function HospitalOption(props: { hospital: RankedHospital; busy: boolean; label: string; onHold: (hospital: RankedHospital) => void }) {
+  const { hospital } = props;
+  return (
+    <div className="option">
+      <div>
+        <strong>{hospital.name}</strong>
+        <div className="muted">
+          {minutes(hospital.travel_time_s)}
+          {hospital.estimated ? ' (estimate)' : ''} · {hospital.free_beds} free
+          {hospital.capacity_updated_at ? ` · beds updated ${clock(hospital.capacity_updated_at)}` : ''}
+        </div>
+      </div>
+      <button className="primary" disabled={props.busy} onClick={() => props.onHold(hospital)}>
+        {props.label}
+      </button>
+    </div>
   );
 }
 

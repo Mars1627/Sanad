@@ -7,6 +7,12 @@ import type { LatLon } from '@rapidmed/contracts';
 export interface TravelTimeRequest {
   origin: LatLon;
   destinations: Array<{ hospital_id: string; location: LatLon }>;
+  /**
+   * Answer from cached times and straight-line estimates only, never calling the
+   * provider. For quick answers inside a reservation: the arrival time of a hold
+   * and the next-best hospital on 409 (ADR-002, Dynamic view 2).
+   */
+  cacheOnly?: boolean;
 }
 
 export interface TravelTime {
