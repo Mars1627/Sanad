@@ -75,8 +75,14 @@ docker compose up -d db
 DATABASE_URL=postgres://rapidmed:rapidmed@localhost:5433/rapidmed pnpm test:e2e
 ```
 
+```bash
+pnpm check:boundaries   # rules 1 and 3 below: modules meet only at index.ts (dependency-cruiser)
+```
+
 GitHub runs all of these on every pull request ([`.github/workflows/rapidmed.yml`](../.github/workflows/rapidmed.yml)).
 Put unit tests beside the file they test (`thing.spec.ts`) and API tests in `apps/engine/test/`.
+The API tests for QAS-2, QAS-3 and QAS-4 print what they measured; add `--reporter=verbose`
+to see it, for example `pnpm --filter @rapidmed/engine test:e2e --reporter=verbose`.
 
 One more check runs in real browsers against the running stack (not in CI). It records vital
 signs with and without a signal, closes the app, opens it again offline, and checks that the
@@ -113,11 +119,11 @@ what will replace it.
 | API and access control | `modules/access` | Omar | Working: sign-in for three roles, role checks, health | `POST /auth/login`, `POST /auth/logout`, `GET /health`, `POST /devices/{id}/revoke` (stub) |
 | Vitals ingest | `modules/vitals` | Omar | Working (Feature 3): stores each entry once, in order; builds the incoming list | `POST /entries`, `GET /hospitals/{id}/incoming` |
 | Notification | `modules/notification` | Omar | Working: outbox table, relay and live events; command delivery is a stub | `GET /events`, `POST /ambulances/{id}/commands`, `GET /commands`, `GET /inbox`, `POST /commands/{id}/delivered`, `POST /commands/{id}/ack`, `PUT /devices/{id}/push-registration` |
-| Ranking | `modules/ranking` | Ziad | Stub: closest three by straight line | `POST /destinations` |
-| Reservation | `modules/reservation` | Ziad | Stub: kept in memory | `POST /reservations`, `POST /reservations/{id}/release`, `GET /hospitals`, `GET` and `PUT /hospitals/{id}/capacity` |
+| Ranking | `modules/ranking` | Omar | Working (Feature 1): nearest 8, live or estimated travel times, top three | `POST /destinations` |
+| Reservation | `modules/reservation` | Omar | Working (Feature 1): atomic holds with idempotency keys, expiry, coordinator beds | `POST /reservations`, `POST /reservations/{id}/release`, `GET /hospitals`, `GET` and `PUT /hospitals/{id}/capacity` |
 | Break-glass and audit | `modules/breakglass-audit` | Marwan | Stub | `POST /summaries/consent`, `POST /summaries/break-glass`, `GET /audit/records` |
 | Fleet tracking | `modules/fleet` | After Milestone 3 | Stub | `POST /ambulances/{id}/positions`, `GET /ambulances` |
-| Routing adapter | `adapters/routing` | Ziad | Stub: straight-line estimate | `TravelTimePort` |
+| Routing adapter | `adapters/routing` | Omar | Working (Feature 1): route matrix with time-out, breaker, cache, quota and fallback | `TravelTimePort` |
 | Sanad client | `adapters/sanad-client` | Marwan | Stub: fixed summary | `PatientSummaryPort` |
 | FCM adapter | `adapters/fcm` | After Milestone 3 (US-11) | Stub: writes to the log | `PushPort` |
 
@@ -145,6 +151,51 @@ All endpoints start with `/api/v1`, except the live event stream `/events`.
 8. **Every endpoint needs sign-in** unless it is marked `@Public()`. Add `@Roles(...)` with the
    roles from SAD Table 10, and `canSeeHospital(user, id)` for a hospital in the path.
 9. **Small pull requests to `main`, every day**, with tests, and CI green before merging.
+
+## Feature 1: choose a hospital and hold a bed
+
+US-03, US-05, US-06, ASR-1, ASR-4, QAS-2, QAS-3, QAS-4, ADR-002, ADR-004. Owner: Omar (it was Ziad's part
+until 3 December).
+
+```text
+ paramedic app                    engine                                          maps (fake or Google)
+ ─────────────                    ──────                                          ─────────────────────
+ Find hospitals ──POST /destinations──▶ Ranking: hospitals with a free bed (Reservation),
+                                          nearest 8 in a straight line ──▶ Routing adapter ──route matrix──▶
+                                                                            1 km cell, 5/30 min cache,
+                                          top three, "estimated" if  ◀───  1.5 s time-out, breaker, quota,
+                ◀──────── 200 ───────────  any time is an estimate          straight-line fallback
+ Hold a bed ──POST /reservations (Idempotency-Key)──▶ Reservation, one transaction:
+                                          store the key ─ take a bed (held < available) ─ outbox event
+                ◀── 201, or 409 NO_BED with the next-best hospital (cached times only)
+                                                                   portal ◀── SSE ── reservation.changed
+```
+
+- **One bed, one crew.** A hold is one transaction: the request is stored under its
+  Idempotency-Key (unique), then `UPDATE bed_capacity SET held = held + 1 WHERE held < available`.
+  Two crews asking for the last bed at once: the second waits for the first's row lock, then
+  finds no bed and gets `409 NO_BED` with the next-best hospital. A retry with the same key gets
+  the first answer again, so a lost answer never holds a second bed (ADR-002).
+- **A ranking always comes back.** The engine sends the maps provider only the middle of the
+  crew's 1 km cell and the nearest 8 hospitals. With no answer in 1.5 s it uses a cached time up
+  to 30 minutes old, else a straight-line estimate, and marks the list "estimated". Three
+  failures in a row open the circuit breaker: requests then skip the provider entirely, and one
+  probe every 30 s closes it again (ADR-004).
+- **Within the free plan.** The adapter counts route-matrix elements per month in
+  `routing.route_quota` and stops calling past 90% of `ROUTES_MONTHLY_ELEMENTS` (C5).
+- **Holds end.** A hold lasts until the expected arrival plus 30 minutes, then the engine releases
+  it and tells the hospital. The crew can also give the bed back from the app.
+- **The hospital's beds.** The coordinator sets available beds by type on the portal; held and
+  free beds update live. If available drops below held, the portal warns (R-9).
+
+Try the outage (QAS-2) on the running stack: `curl -X POST localhost:4001/control -d '{"mode":"slow"}'`,
+find hospitals in the app (times say "estimate"), then `-d '{"mode":"up"}'`: within about 30 s
+the times are live again. `curl localhost:4001/stats` shows how many calls the maps service got.
+
+Tests: `apps/engine/test/beds-and-holds.e2e-spec.ts` races two crews and a retry for the last bed
+1,000 times (QAS-4: 0 double holds, 0 extra holds); `apps/engine/test/routing-outage.e2e-spec.ts`
+runs QAS-3 (200 requests, maps answering in 300 ms) and QAS-2 (outage and recovery) with the fake
+maps service as its own process; unit tests cover the breaker, cache, cells, quota and ranking rules.
 
 ## Feature 3: offline vital signs and the incoming list
 
@@ -195,3 +246,14 @@ checks the engine against PostgreSQL; `pnpm check:offline-vitals` runs the whole
 | 10 | Sign-out with nothing waiting deletes the person's key and data from the tablet; with entries waiting, they stay locked there | R-11's warning, plus nothing is lost. |
 | 11 | Sent entries stay on the tablet as the case history until 24 hours after handover | R-5's 24-hour purge, applied to cases as well as to the summary cache. |
 | 12 | `BreakglassAuditApi.recordOfflineRead` takes the ingest transaction | The audit record of a summary read offline is stored exactly when its entry is acknowledged. |
+| 13 | `POST /reservations` takes an optional `location` | Gives the hospital an arrival time and the crew a next-best hospital on 409; without it the engine uses the case's last `POST /destinations`. |
+| 14 | `TravelTimePort` has a `cacheOnly` option | Arrival times and the 409 next-best never wait for the maps provider (Dynamic view 2: "cached travel times"). |
+| 15 | Reservation defines `DestinationAdvisor`; Ranking registers itself with `ReservationApi.useAdvisor` | The 409 answer needs Ranking, but Ranking already uses Reservation: this keeps the modules free of a cycle. |
+| 16 | Holds expire at the expected arrival plus 30 minutes (`HOLD_GRACE_MS`), checked every 30 s | US-09 and R-9's lease expiry, planned for after Milestone 3, brought forward: a bed is never held forever. |
+| 17 | A hold can be released by the same crew member or ambulance only (403 otherwise) | Another crew cannot free a bed someone is driving to. |
+| 18 | `reservation.reservation` keeps `requested_by`, `ambulance_id`, `eta`, `eta_estimated`; `outcome` is `reserved` or `no_bed` | The incoming list's arrival time, the release check, and the stored "no bed" outcome of ADR-002. |
+| 19 | `route_quota` keeps the count; the plan size and the 90% share are settings (`ROUTES_MONTHLY_ELEMENTS`, `ROUTES_QUOTA_SHARE`) | Changing the plan needs no migration. |
+| 20 | A cached time up to 5 minutes old counts as live (not "estimated"); 5 to 30 minutes old is an estimate | ADR-004 (b) and (e) read together. |
+| 21 | Ranking order: whole minutes of travel, then more free beds, then exact seconds | Prefers the hospital less likely to be full when two are about as far. |
+| 22 | 25 demo hospitals are added at start (`SEED_DEMO_ACCOUNTS`) | QAS-3 is measured with 25 hospitals. |
+| 23 | The portal opens one live stream per page, shared by its panels | The incoming list and the beds panel would otherwise open two `/events` connections. |

@@ -2,7 +2,7 @@ import type { IncomingResponse, LoginResponse } from '@rapidmed/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, getIncoming, NetworkError } from '../api.js';
 import { PatientCard } from '../components/PatientCard.js';
-import { useLiveEvents } from '../hooks/useLiveEvents.js';
+import { useLive } from '../hooks/live-context.js';
 import { clock } from '../lib/format.js';
 import { shouldReload } from '../lib/live.js';
 
@@ -47,7 +47,7 @@ export function Incoming({ session, hospitalId, onExpired }: { session: LoginRes
     return () => clearInterval(tick);
   }, []);
 
-  const live = useLiveEvents(
+  const liveState = useLive(
     (type, data) => {
       if (shouldReload(type, data, hospitalId, shown.current)) reloadSoon();
     },
@@ -59,8 +59,8 @@ export function Incoming({ session, hospitalId, onExpired }: { session: LoginRes
     <section className="panel">
       <div className="panel-head">
         <h2>Incoming patients</h2>
-        <span className={`live ${live.state}`}>
-          {live.state === 'live' ? '● Live' : live.state === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
+        <span className={`live ${liveState}`}>
+          {liveState === 'live' ? '● Live' : liveState === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
         </span>
         {list && <span className="muted">Updated {clock(list.generated_at, true)}</span>}
       </div>

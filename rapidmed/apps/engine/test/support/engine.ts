@@ -19,8 +19,9 @@ export interface TestEngine {
 /**
  * Starts the whole engine, as main.ts does, against a new empty database made
  * for this test file only. The database is dropped again by close().
+ * `env` sets extra settings (see src/platform/config.ts) for this engine only.
  */
-export async function startTestEngine(): Promise<TestEngine> {
+export async function startTestEngine(env: Record<string, string> = {}): Promise<TestEngine> {
   const adminUrl = process.env.DATABASE_URL!;
   const name = `rapidmed_test_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   await adminQuery(adminUrl, `CREATE DATABASE ${name}`);
@@ -28,10 +29,15 @@ export async function startTestEngine(): Promise<TestEngine> {
   url.pathname = `/${name}`;
   const databaseUrl = url.toString();
 
-  process.env.DATABASE_URL = databaseUrl;
-  process.env.JWT_SECRET = 'test-secret';
-  process.env.OUTBOX_POLL_MS = '50';
-  process.env.SEED_DEMO_ACCOUNTS = 'true';
+  const settings: Record<string, string> = {
+    DATABASE_URL: databaseUrl,
+    JWT_SECRET: 'test-secret',
+    OUTBOX_POLL_MS: '50',
+    SEED_DEMO_ACCOUNTS: 'true',
+    ...env,
+  };
+  const before = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, settings);
   await runMigrations(databaseUrl, () => undefined);
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -39,6 +45,11 @@ export async function startTestEngine(): Promise<TestEngine> {
   configureApp(app);
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address() as { port: number };
+  // The engine has read its settings; put the environment back for the next test file.
+  for (const [key, value] of Object.entries(before)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   process.env.DATABASE_URL = adminUrl;
 
   return {

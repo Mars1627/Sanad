@@ -250,3 +250,39 @@ table.history th {
   color: var(--muted);
   font-weight: 600;
 }
+
+/* ---- Feature 1: beds ---- */
+
+table.beds {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+table.beds th,
+table.beds td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+table.beds th {
+  font-size: 0.85rem;
+  color: #5f6368;
+  font-weight: 600;
+}
+
+table.beds input {
+  width: 6em;
+}
+
+table.beds tr.full td strong {
+  color: var(--warn);
+}
+
+table.beds tr.over td {
+  background: #fdecea;
+}
+
+table.beds tr.over td strong {
+  color: #8e1b1b;
+}

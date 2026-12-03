@@ -28,7 +28,7 @@ export type ShortId = z.infer<typeof ShortId>;
 export const HospitalId = ShortId;
 export const AmbulanceId = ShortId;
 
-/** Bed types a hospital reports and a crew can ask for. Ziad owns this list (Reservation). */
+/** Bed types a hospital reports and a crew can ask for. Reservation owns this list. */
 export const BedType = z.enum(['resuscitation', 'icu', 'general']);
 export type BedType = z.infer<typeof BedType>;
 

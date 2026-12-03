@@ -1,4 +1,12 @@
-import { API_PREFIX, HospitalListResponse, IncomingResponse, LoginResponse, ProblemDetails } from '@rapidmed/contracts';
+import {
+  API_PREFIX,
+  HospitalCapacity,
+  HospitalListResponse,
+  IncomingResponse,
+  LoginResponse,
+  ProblemDetails,
+  type UpdateCapacityRequest,
+} from '@rapidmed/contracts';
 import type { z } from 'zod';
 
 /** The engine answered with an error (RFC 9457 problem details). */
@@ -69,4 +77,14 @@ export function getIncoming(hospitalId: string, token: string): Promise<Incoming
 /** GET /hospitals (supervisor): every hospital, for choosing which incoming list to watch. */
 export function getHospitals(token: string): Promise<HospitalListResponse> {
   return api('/hospitals', { token, schema: HospitalListResponse });
+}
+
+/** GET /hospitals/{id}/capacity: available, held and free beds by type (US-06). */
+export function getCapacity(hospitalId: string, token: string): Promise<HospitalCapacity> {
+  return api(`/hospitals/${encodeURIComponent(hospitalId)}/capacity`, { token, schema: HospitalCapacity });
+}
+
+/** PUT /hospitals/{id}/capacity (the hospital's coordinator): set available beds of one type. */
+export function updateCapacity(hospitalId: string, body: UpdateCapacityRequest, token: string): Promise<HospitalCapacity> {
+  return api(`/hospitals/${encodeURIComponent(hospitalId)}/capacity`, { method: 'PUT', body, token, schema: HospitalCapacity });
 }

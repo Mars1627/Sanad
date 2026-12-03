@@ -1,43 +1,66 @@
-import { Inject, Injectable } from '@nestjs/common';
-import type { DestinationsRequest, DestinationsResponse, RankedHospital } from '@rapidmed/contracts';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import type { BedType, DestinationsRequest, DestinationsResponse, LatLon, RankedHospital } from '@rapidmed/contracts';
 import { TRAVEL_TIME_PORT, type TravelTimePort } from '../../adapters/routing/index.js';
-import { ReservationApi } from '../reservation/index.js';
+import { type DestinationAdvisor, ReservationApi, type TravelEstimate } from '../reservation/index.js';
+import { nearestByStraightLine, rankHospitals, TOP } from './ranking-rules.js';
+import { RecentPositions } from './recent-positions.js';
 
 /**
- * Ranking (owner: Ziad).
+ * Ranking (owner: Omar, Feature 1; SAD Table 7). US-03, ASR-4, QAS-2, QAS-3.
  *
- * STUB: ranks every hospital with a free bed by travel time only.
- * Feature 1 replaces it: keep the nearest 8 hospitals with free beds, round the
- * origin to a 1 km cell, rank by free beds and travel time, and answer within 3 s
- * even with the maps service down (ADR-004, QAS-2, QAS-3).
+ * Takes the hospitals with a free bed of the type needed (Reservation), keeps the
+ * nearest 8 by straight line, asks the routing adapter for travel times, and
+ * returns the top three. The adapter always answers within its time-out, with
+ * estimates when the maps provider is down, so a ranking always comes back.
+ * It also serves Reservation as its DestinationAdvisor (arrival times and the
+ * next-best hospital on 409), using cached travel times only.
  */
 @Injectable()
-export class RankingService {
+export class RankingService implements DestinationAdvisor, OnModuleInit {
+  private readonly positions = new RecentPositions();
+
   constructor(
     private readonly reservations: ReservationApi,
     @Inject(TRAVEL_TIME_PORT) private readonly travelTimes: TravelTimePort,
   ) {}
 
+  onModuleInit(): void {
+    this.reservations.useAdvisor(this);
+  }
+
   async rank(request: DestinationsRequest): Promise<DestinationsResponse> {
-    const candidates = await this.reservations.hospitalsWithFreeBeds(request.bed_type);
+    this.positions.remember(request.incident_id, request.location);
+    const hospitals = (await this.ranked(request.location, request.bed_type, null, false)).slice(0, TOP);
+    return { estimated: hospitals.some((hospital) => hospital.estimated), hospitals };
+  }
+
+  async travelTime(
+    incidentId: string,
+    from: LatLon | undefined,
+    hospital: { hospital_id: string; location: LatLon },
+  ): Promise<TravelEstimate | null> {
+    const origin = from ?? this.positions.get(incidentId);
+    if (!origin) return null;
+    const [time] = await this.travelTimes.travelTimes({ origin, destinations: [hospital], cacheOnly: true });
+    return time ? { travel_time_s: time.travel_time_s, estimated: time.estimated } : null;
+  }
+
+  async nextBest(incidentId: string, from: LatLon | undefined, bedType: BedType, excludeHospitalId: string): Promise<RankedHospital | null> {
+    const origin = from ?? this.positions.get(incidentId);
+    if (!origin) return null;
+    const [best] = await this.ranked(origin, bedType, excludeHospitalId, true);
+    return best ?? null;
+  }
+
+  private async ranked(origin: LatLon, bedType: BedType, excludeHospitalId: string | null, cacheOnly: boolean): Promise<RankedHospital[]> {
+    const withBeds = (await this.reservations.hospitalsWithFreeBeds(bedType)).filter((h) => h.hospital_id !== excludeHospitalId);
+    const nearest = nearestByStraightLine(origin, withBeds);
+    if (nearest.length === 0) return [];
     const times = await this.travelTimes.travelTimes({
-      origin: request.location,
-      destinations: candidates.map((c) => ({ hospital_id: c.hospital_id, location: c.location })),
+      origin,
+      destinations: nearest.map((hospital) => ({ hospital_id: hospital.hospital_id, location: hospital.location })),
+      cacheOnly,
     });
-    const hospitals: RankedHospital[] = candidates
-      .map((candidate) => {
-        const time = times.find((t) => t.hospital_id === candidate.hospital_id);
-        return {
-          hospital_id: candidate.hospital_id,
-          name: candidate.name,
-          free_beds: candidate.free_beds,
-          travel_time_s: time?.travel_time_s ?? 0,
-          estimated: time?.estimated ?? true,
-          capacity_updated_at: candidate.capacity_updated_at,
-        };
-      })
-      .sort((a, b) => a.travel_time_s - b.travel_time_s)
-      .slice(0, 3);
-    return { estimated: hospitals.some((h) => h.estimated), hospitals };
+    return rankHospitals(nearest, times);
   }
 }

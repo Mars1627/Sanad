@@ -1,6 +1,6 @@
 # CI for the RapidMed prototype in rapidmed/ (CSE4203 Milestone 3).
 # Runs on every pull request and every push to main that changes rapidmed/.
-#   unit:        type-check, build every package, run the unit tests (no database)
+#   unit:        type-check, module boundaries, build every package, run the unit tests (no database)
 #   integration: the engine's API tests against a real PostgreSQL 17
 name: RapidMed CI
 
@@ -40,6 +40,8 @@ jobs:
           cache-dependency-path: rapidmed/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # Rules 1 and 3 of the README: modules meet only at index.ts, adapters only through their ports.
+      - run: pnpm check:boundaries
       - run: pnpm build
       - run: pnpm test
 

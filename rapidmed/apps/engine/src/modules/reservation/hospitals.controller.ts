@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Put } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Put } from '@nestjs/common';
 import { type HospitalCapacity, type HospitalListResponse, ShortId, UpdateCapacityRequest } from '@rapidmed/contracts';
 import { problems } from '../../platform/http/problem.js';
 import { ZodPipe } from '../../platform/http/zod.pipe.js';
@@ -12,19 +12,21 @@ export class HospitalsController {
   /** GET /api/v1/hospitals (supervisor): every hospital with its beds (US-10). */
   @Roles('supervisor')
   @Get()
-  list(): HospitalListResponse {
-    return { hospitals: this.reservations.listHospitals() };
+  @Header('Cache-Control', 'no-store')
+  async list(): Promise<HospitalListResponse> {
+    return { hospitals: await this.reservations.listHospitals() };
   }
 
   /** GET /api/v1/hospitals/{id}/capacity (coordinator of that hospital, or supervisor). US-06. */
   @Roles('coordinator', 'supervisor')
   @Get(':id/capacity')
-  capacity(@Param('id', new ZodPipe(ShortId)) hospitalId: string, @CurrentUser() user: AuthUser): HospitalCapacity {
+  @Header('Cache-Control', 'no-store')
+  capacity(@Param('id', new ZodPipe(ShortId)) hospitalId: string, @CurrentUser() user: AuthUser): Promise<HospitalCapacity> {
     if (!canSeeHospital(user, hospitalId)) throw problems.forbidden('You can only see your own hospital.');
     return this.reservations.capacity(hospitalId);
   }
 
-  /** PUT /api/v1/hospitals/{id}/capacity (coordinator of that hospital): set available beds of one type. */
+  /** PUT /api/v1/hospitals/{id}/capacity (coordinator of that hospital): set available beds of one type. US-06. */
   @Roles('coordinator')
   @Put(':id/capacity')
   update(
@@ -33,6 +35,6 @@ export class HospitalsController {
     @CurrentUser() user: AuthUser,
   ): Promise<HospitalCapacity> {
     if (!canSeeHospital(user, hospitalId)) throw problems.forbidden('You can only change your own hospital.');
-    return this.reservations.updateCapacity(hospitalId, body.bed_type, body.available, user.user_id);
+    return this.reservations.updateCapacity(hospitalId, body.bed_type, body.available, user.username);
   }
 }
