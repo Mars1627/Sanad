@@ -68,6 +68,9 @@ services:
       target: fake-maps
     environment:
       PORT: "4001"
+    ports:
+      # Only so you can switch it off for the QAS-2 demo: curl -X POST localhost:4001/control -d '{"mode":"slow"}'
+      - "127.0.0.1:${MAPS_PORT:-4001}:4001"
 
   fake-sanad:
     build:

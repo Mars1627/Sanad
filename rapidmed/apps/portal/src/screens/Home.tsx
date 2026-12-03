@@ -1,9 +1,11 @@
 import type { HospitalSummary, LoginResponse } from '@rapidmed/contracts';
 import { useEffect, useState } from 'react';
 import { getHospitals, signOut } from '../api.js';
+import { LiveEventsProvider } from '../hooks/live-context.js';
+import { Beds } from './Beds.js';
 import { Incoming } from './Incoming.js';
 
-/** The portal's home: the incoming list, and the places other features fill in. */
+/** The portal's home: the incoming list, the beds, and the places other features fill in. */
 export function Home({ session, onSignOut }: { session: LoginResponse; onSignOut: (reason?: string) => void }) {
   const { user } = session;
   const [hospitalId, setHospitalId] = useState<string | null>(user.hospital_id);
@@ -42,11 +44,10 @@ export function Home({ session, onSignOut }: { session: LoginResponse; onSignOut
         <button onClick={() => void signOut().finally(() => onSignOut())}>Sign out</button>
       </header>
       <main className="content">
-        {hospitalId && <Incoming session={session} hospitalId={hospitalId} onExpired={expired} />}
-        <section className="panel">
-          <h2>Beds</h2>
-          <p className="muted">Update free beds by type. Arrives with Feature 1 (Ziad).</p>
-        </section>
+        <LiveEventsProvider>
+          {hospitalId && <Incoming session={session} hospitalId={hospitalId} onExpired={expired} />}
+          {hospitalId && <Beds session={session} hospitalId={hospitalId} onExpired={expired} />}
+        </LiveEventsProvider>
         {user.role === 'supervisor' && (
           <section className="panel">
             <h2>Break-glass review</h2>

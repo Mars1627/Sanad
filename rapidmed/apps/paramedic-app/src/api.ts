@@ -4,6 +4,7 @@ import {
   type DestinationsRequest,
   DestinationsResponse,
   LoginResponse,
+  NoBedProblem,
   type PostEntriesRequest,
   PostEntriesResponse,
   ProblemDetails,
@@ -73,7 +74,7 @@ export function postEntries(body: PostEntriesRequest, token: string): Promise<Po
   return api('/entries', { method: 'POST', body, token, schema: PostEntriesResponse });
 }
 
-/** POST /destinations: the top 3 hospitals (Ziad's Ranking, Feature 1). */
+/** POST /destinations: the top 3 hospitals (Ranking, Feature 1). */
 export function findDestinations(body: DestinationsRequest, token: string): Promise<DestinationsResponse> {
   return api('/destinations', { method: 'POST', body, token, schema: DestinationsResponse });
 }
@@ -81,4 +82,16 @@ export function findDestinations(body: DestinationsRequest, token: string): Prom
 /** POST /reservations: hold a bed. The same key on a retry never holds two beds (ADR-002). */
 export function reserveBed(body: CreateReservationRequest, token: string, idempotencyKey: string): Promise<Reservation> {
   return api('/reservations', { method: 'POST', body, token, headers: { 'idempotency-key': idempotencyKey }, schema: Reservation });
+}
+
+/** POST /reservations/{id}/release: give the bed back (the crew went elsewhere). */
+export function releaseBed(reservationId: string, token: string): Promise<Reservation> {
+  return api(`/reservations/${encodeURIComponent(reservationId)}/release`, { method: 'POST', token, schema: Reservation });
+}
+
+/** The 409 answer when the last bed was taken: it names the next-best hospital, if there is one. */
+export function noBedProblem(error: unknown): NoBedProblem | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const parsed = NoBedProblem.safeParse(error.problem);
+  return parsed.success ? parsed.data : null;
 }
