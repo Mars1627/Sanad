@@ -2,7 +2,7 @@ import type { LoginResponse } from '@rapidmed/contracts';
 import { type FormEvent, useState } from 'react';
 import { ApiError, NetworkError, signIn } from '../api.js';
 
-export function SignIn({ onSignedIn }: { onSignedIn: (session: LoginResponse) => void }) {
+export function SignIn({ onSignedIn, notice }: { onSignedIn: (session: LoginResponse) => void; notice?: string | null }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +32,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: LoginResponse) =>
     <main className="signin">
       <h1 className="brand">RapidMed Portal</h1>
       <p className="muted">For hospital coordinators and dispatch supervisors</p>
+      {notice && <p className="notice">{notice}</p>}
       <form onSubmit={submit} className="stack">
         <label>
           Username

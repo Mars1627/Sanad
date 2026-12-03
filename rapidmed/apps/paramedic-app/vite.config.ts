@@ -46,7 +46,9 @@ export default defineConfig({
     proxy: { '/api': engineUrl },
   },
   test: {
+    // Node has Web Crypto; fake-indexeddb stands in for the browser's IndexedDB (see src/test/helpers.ts).
     environment: 'node',
+    globals: true,
     include: ['src/**/*.test.ts'],
   },
 });
