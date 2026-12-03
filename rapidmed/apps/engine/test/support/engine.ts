@@ -1,0 +1,80 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import pg from 'pg';
+import { AppModule } from '../../src/app.module.js';
+import { runMigrations } from '../../src/platform/db/migrate.js';
+import { configureApp } from '../../src/platform/http/configure-app.js';
+
+/** The integration tests need a PostgreSQL server; without DATABASE_URL they are skipped. */
+export const hasDatabase = Boolean(process.env.DATABASE_URL);
+
+export interface TestEngine {
+  app: INestApplication;
+  /** Base URL of the running engine, for example http://127.0.0.1:41234 */
+  baseUrl: string;
+  databaseUrl: string;
+  close(): Promise<void>;
+}
+
+/**
+ * Starts the whole engine, as main.ts does, against a new empty database made
+ * for this test file only. The database is dropped again by close().
+ */
+export async function startTestEngine(): Promise<TestEngine> {
+  const adminUrl = process.env.DATABASE_URL!;
+  const name = `rapidmed_test_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  await adminQuery(adminUrl, `CREATE DATABASE ${name}`);
+  const url = new URL(adminUrl);
+  url.pathname = `/${name}`;
+  const databaseUrl = url.toString();
+
+  process.env.DATABASE_URL = databaseUrl;
+  process.env.JWT_SECRET = 'test-secret';
+  process.env.OUTBOX_POLL_MS = '50';
+  process.env.SEED_DEMO_ACCOUNTS = 'true';
+  await runMigrations(databaseUrl, () => undefined);
+
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = moduleRef.createNestApplication({ logger: ['error', 'warn'] });
+  configureApp(app);
+  await app.listen(0, '127.0.0.1');
+  const address = app.getHttpServer().address() as { port: number };
+  process.env.DATABASE_URL = adminUrl;
+
+  return {
+    app,
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    databaseUrl,
+    async close() {
+      await app.close();
+      await adminQuery(adminUrl, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    },
+  };
+}
+
+async function adminQuery(adminUrl: string, sql: string): Promise<void> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Signs in a demo account and returns its token (and the events cookie, if any). */
+export async function signIn(baseUrl: string, username: string): Promise<{ token: string; cookie: string | null }> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username, password: 'rapidmed-demo' }),
+  });
+  if (response.status !== 200) throw new Error(`Sign-in for ${username} failed: ${response.status}`);
+  const body = (await response.json()) as { access_token: string };
+  const setCookie = response.headers.get('set-cookie');
+  return { token: body.access_token, cookie: setCookie ? setCookie.split(';')[0]! : null };
+}
+
+export function authorized(token: string, extra: Record<string, string> = {}): Record<string, string> {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...extra };
+}

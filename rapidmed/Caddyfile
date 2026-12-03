@@ -1,0 +1,41 @@
+# Caddy is the one entry point (SAD Section 3.4, ADR-009). Locally it serves plain HTTP:
+#   http://localhost:8080  paramedic app (PWA)
+#   http://localhost:8081  web portal
+# Both pass /api and /events to the engine, so each app talks to one origin only.
+# On the demo server, replace the ports with the domain name and Caddy adds HTTPS by itself.
+
+{
+	admin off
+}
+
+(engine) {
+	handle /api/* {
+		reverse_proxy engine:3000
+	}
+	handle /events* {
+		# Server-Sent Events: send each event at once instead of buffering.
+		reverse_proxy engine:3000 {
+			flush_interval -1
+		}
+	}
+}
+
+:8080 {
+	import engine
+	handle {
+		root * /srv/paramedic-app
+		# The service worker file must never be cached, so updates reach the tablets.
+		header /sw.js Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+:8081 {
+	import engine
+	handle {
+		root * /srv/portal
+		try_files {path} /index.html
+		file_server
+	}
+}
