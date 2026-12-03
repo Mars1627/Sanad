@@ -1,4 +1,4 @@
-import { API_PREFIX, LoginResponse, ProblemDetails } from '@rapidmed/contracts';
+import { API_PREFIX, HospitalListResponse, IncomingResponse, LoginResponse, ProblemDetails } from '@rapidmed/contracts';
 import type { z } from 'zod';
 
 /** The engine answered with an error (RFC 9457 problem details). */
@@ -11,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-/** No answer at all: the tablet has no signal, or the engine is down. */
+/** No answer at all: the network is down, or the engine is. */
 export class NetworkError extends Error {
   constructor() {
     super('No connection to RapidMed.');
@@ -40,6 +40,7 @@ export async function api<S extends z.ZodType>(path: string, options: ApiOptions
         ...options.headers,
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: AbortSignal.timeout(15_000),
     });
   } catch {
     throw new NetworkError();
@@ -58,4 +59,14 @@ export function signIn(username: string, password: string): Promise<LoginRespons
 /** Removes the live-stream cookie on the server; the portal then forgets the token. */
 export async function signOut(): Promise<void> {
   await fetch(`${API_PREFIX}/auth/logout`, { method: 'POST' }).catch(() => undefined);
+}
+
+/** GET /hospitals/{id}/incoming: who is coming, with triage and the latest vital signs (US-07). */
+export function getIncoming(hospitalId: string, token: string): Promise<IncomingResponse> {
+  return api(`/hospitals/${encodeURIComponent(hospitalId)}/incoming`, { token, schema: IncomingResponse });
+}
+
+/** GET /hospitals (supervisor): every hospital, for choosing which incoming list to watch. */
+export function getHospitals(token: string): Promise<HospitalListResponse> {
+  return api('/hospitals', { token, schema: HospitalListResponse });
 }

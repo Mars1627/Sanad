@@ -1,4 +1,14 @@
-import { API_PREFIX, LoginResponse, ProblemDetails } from '@rapidmed/contracts';
+import {
+  API_PREFIX,
+  type CreateReservationRequest,
+  type DestinationsRequest,
+  DestinationsResponse,
+  LoginResponse,
+  type PostEntriesRequest,
+  PostEntriesResponse,
+  ProblemDetails,
+  Reservation,
+} from '@rapidmed/contracts';
 import type { z } from 'zod';
 
 /** The engine answered with an error (RFC 9457 problem details). */
@@ -25,6 +35,8 @@ export interface ApiOptions<S extends z.ZodType> {
   headers?: Record<string, string>;
   /** The shape the answer must have, from @rapidmed/contracts. */
   schema: S;
+  /** Give up after this long: a weak signal can hold a request open for minutes. */
+  timeoutMs?: number;
 }
 
 /** Calls the engine under /api/v1 and checks the answer against its contract. */
@@ -40,6 +52,7 @@ export async function api<S extends z.ZodType>(path: string, options: ApiOptions
         ...options.headers,
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
     });
   } catch {
     throw new NetworkError();
@@ -52,5 +65,20 @@ export async function api<S extends z.ZodType>(path: string, options: ApiOptions
 }
 
 export function signInOnline(username: string, password: string): Promise<LoginResponse> {
-  return api('/auth/login', { method: 'POST', body: { username, password }, schema: LoginResponse });
+  return api('/auth/login', { method: 'POST', body: { username, password }, schema: LoginResponse, timeoutMs: 8_000 });
+}
+
+/** POST /entries: one batch of the outbox, in order. Answers ack_seq. */
+export function postEntries(body: PostEntriesRequest, token: string): Promise<PostEntriesResponse> {
+  return api('/entries', { method: 'POST', body, token, schema: PostEntriesResponse });
+}
+
+/** POST /destinations: the top 3 hospitals (Ziad's Ranking, Feature 1). */
+export function findDestinations(body: DestinationsRequest, token: string): Promise<DestinationsResponse> {
+  return api('/destinations', { method: 'POST', body, token, schema: DestinationsResponse });
+}
+
+/** POST /reservations: hold a bed. The same key on a retry never holds two beds (ADR-002). */
+export function reserveBed(body: CreateReservationRequest, token: string, idempotencyKey: string): Promise<Reservation> {
+  return api('/reservations', { method: 'POST', body, token, headers: { 'idempotency-key': idempotencyKey }, schema: Reservation });
 }
