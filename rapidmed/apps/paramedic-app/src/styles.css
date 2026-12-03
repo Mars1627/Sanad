@@ -129,3 +129,232 @@ button.big {
   border-radius: 8px;
   margin: 0;
 }
+
+/* ---- Feature 3: cases, readings and the outbox ---- */
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.row.end {
+  justify-content: flex-end;
+}
+
+.grow {
+  flex: 1;
+}
+
+.wide {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+button.small {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 0.9rem;
+}
+
+.badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+
+.badge.ok {
+  background: #e6f4ea;
+  color: var(--ok);
+}
+
+.badge.warn {
+  background: #fff4e0;
+  color: var(--warn);
+}
+
+.badge.bad {
+  background: #fdecea;
+  color: var(--red-dark);
+}
+
+.notice {
+  background: #fff4e0;
+  color: #6b4100;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.saved {
+  background: #e6f4ea;
+  color: var(--ok);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.section-title {
+  font-size: 1.1rem;
+  margin: 18px 0 10px;
+}
+
+.case-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  min-height: 72px;
+}
+
+.triage-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+  flex: none;
+}
+
+.pill {
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.pill.ok {
+  background: #e6f4ea;
+  color: var(--ok);
+}
+
+.pill.warn {
+  background: #fff4e0;
+  color: var(--warn);
+}
+
+.vitals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 10px 0 14px;
+}
+
+.with-unit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.with-unit input {
+  width: 100%;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.unit {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
+.triage {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.triage button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 72px;
+  font-size: 0.8rem;
+  border-width: 3px;
+}
+
+.triage button strong {
+  font-size: 1.5rem;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table.readings {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+table.readings th,
+table.readings td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+table.readings th {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+table.readings td:first-child {
+  white-space: nowrap;
+}
+
+tr.corrected td {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.tiny {
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.tiny.ok {
+  color: var(--ok);
+}
+
+.tiny.warn {
+  color: var(--warn);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 10;
+}
+
+.dialog {
+  max-width: 520px;
+  width: 100%;
+}
+
+.dialog-body {
+  margin: 8px 0 16px;
+}

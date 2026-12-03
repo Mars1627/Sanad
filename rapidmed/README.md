@@ -23,6 +23,9 @@ The first build takes a few minutes. When the log says `RapidMed engine is liste
 | Engine health check | http://localhost:8080/api/v1/health | nobody |
 
 Every demo account uses the password `rapidmed-demo`. The data is made up (constraint C4).
+The paramedic app works only on `localhost` or over HTTPS: browsers allow its encryption and
+offline mode nowhere else. To try it on a real tablet, put the stack behind a domain name and
+Caddy adds HTTPS by itself (see the [`Caddyfile`](Caddyfile)).
 
 | Account | Role | Belongs to |
 | --- | --- | --- |
@@ -75,6 +78,16 @@ DATABASE_URL=postgres://rapidmed:rapidmed@localhost:5433/rapidmed pnpm test:e2e
 GitHub runs all of these on every pull request ([`.github/workflows/rapidmed.yml`](../.github/workflows/rapidmed.yml)).
 Put unit tests beside the file they test (`thing.spec.ts`) and API tests in `apps/engine/test/`.
 
+One more check runs in real browsers against the running stack (not in CI). It records vital
+signs with and without a signal, closes the app, opens it again offline, and checks that the
+portal shows every reading after the signal returns:
+
+```bash
+docker compose up --build              # in another terminal
+pnpm exec playwright install chromium  # once
+pnpm check:offline-vitals              # screenshots go to e2e/screenshots/
+```
+
 ## How the code is laid out
 
 ```text
@@ -98,8 +111,8 @@ what will replace it.
 | Component | Folder | Owner | State now | Endpoints |
 | --- | --- | --- | --- | --- |
 | API and access control | `modules/access` | Omar | Working: sign-in for three roles, role checks, health | `POST /auth/login`, `POST /auth/logout`, `GET /health`, `POST /devices/{id}/revoke` (stub) |
-| Vitals ingest | `modules/vitals` | Omar | Stub until Feature 3 | `POST /entries`, `GET /hospitals/{id}/incoming` |
-| Notification | `modules/notification` | Omar | Live events work; command delivery is a stub | `GET /events`, `POST /ambulances/{id}/commands`, `GET /commands`, `GET /inbox`, `POST /commands/{id}/delivered`, `POST /commands/{id}/ack`, `PUT /devices/{id}/push-registration` |
+| Vitals ingest | `modules/vitals` | Omar | Working (Feature 3): stores each entry once, in order; builds the incoming list | `POST /entries`, `GET /hospitals/{id}/incoming` |
+| Notification | `modules/notification` | Omar | Working: outbox table, relay and live events; command delivery is a stub | `GET /events`, `POST /ambulances/{id}/commands`, `GET /commands`, `GET /inbox`, `POST /commands/{id}/delivered`, `POST /commands/{id}/ack`, `PUT /devices/{id}/push-registration` |
 | Ranking | `modules/ranking` | Ziad | Stub: closest three by straight line | `POST /destinations` |
 | Reservation | `modules/reservation` | Ziad | Stub: kept in memory | `POST /reservations`, `POST /reservations/{id}/release`, `GET /hospitals`, `GET` and `PUT /hospitals/{id}/capacity` |
 | Break-glass and audit | `modules/breakglass-audit` | Marwan | Stub | `POST /summaries/consent`, `POST /summaries/break-glass`, `GET /audit/records` |
@@ -132,3 +145,53 @@ All endpoints start with `/api/v1`, except the live event stream `/events`.
 8. **Every endpoint needs sign-in** unless it is marked `@Public()`. Add `@Roles(...)` with the
    roles from SAD Table 10, and `canSeeHospital(user, id)` for a hospital in the path.
 9. **Small pull requests to `main`, every day**, with tests, and CI green before merging.
+
+## Feature 3: offline vital signs and the incoming list
+
+US-02, US-07, ASR-2, QAS-1, ADR-003. Owner: Omar.
+
+```text
+ tablet (paramedic app)                    engine                                portal
+ ─────────────────────                     ──────                                ──────
+ save entry, sealed, numbered  ──POST /entries (batch, in order)──▶  store new entries,
+ (IndexedDB, per-user key)     ◀────────── ack_seq ──────────────    skip stored ones,
+                                                                     write incident.changed
+                                                                     to notify.outbox_event
+                                                                     (same transaction)
+                                                    outbox relay ──── SSE /events ────▶  reload
+                                                                                         GET /hospitals/{id}/incoming
+```
+
+- **Save before confirm.** The app says "Saved" only after the entry is in the tablet's
+  database, sealed with that crew member's key. Losing the signal, closing the app or a flat
+  battery after that loses nothing.
+- **In order, exactly once.** Entries are numbered 1, 2, 3 ... per crew member per tablet. The
+  app sends the oldest first, in batches of up to 100. The engine stores a batch in one
+  transaction and answers `ack_seq`; anything it already has is skipped, so resending is safe.
+- **Per person, per tablet.** Two crew members on one tablet have separate keys, separate
+  numbering and separate entries (US-01, R-11).
+- **Offline sign-in.** The first sign-in on a tablet needs a signal. After that the same
+  password unlocks the tablet with no signal, for 12 hours after the last sign-in with a signal.
+- **Live portal.** Each stored batch writes one `incident.changed` event (an ID only) in the same
+  transaction. The relay pushes it to the portal, which reloads its incoming list.
+
+Tests: `apps/paramedic-app/src/lib/sync.test.ts` runs QAS-1 as a test (500 entries, 20 outages,
+lost answers, 5 forced closures: every entry arrives once, in order); `apps/engine/test/offline-vitals.e2e-spec.ts`
+checks the engine against PostgreSQL; `pnpm check:offline-vitals` runs the whole thing in real browsers.
+
+## Design changes since the SAD (for Milestone 3, section 4)
+
+| # | Change | Why |
+| --- | --- | --- |
+| 1 | `POST /auth/logout` added (not in Table 10) | Clears the portal's events cookie at sign-out. |
+| 2 | A paramedic account belongs to one ambulance (`user_account.ambulance_id`) | The engine knows which ambulance sent each entry and reservation. |
+| 3 | The events cookie is set only for coordinators and the supervisor | The paramedic app does not use `/events`. |
+| 4 | New live event `incident.changed` (an ID only) | The portal reloads when new readings arrive for a patient on its list. |
+| 5 | New table `ingest.device_stream` (ack_seq per tablet and person) | Makes R-11's mitigation concrete: per-person numbering. |
+| 6 | `notify.outbox_event` has a `data` column (IDs only, checked against the contracts) | The portal needs the hospital and incident IDs to decide whether to reload. |
+| 7 | Offline unlock uses the password, not a PIN (O-3) | Anyone holding a lost tablet could try every 4 or 6 digit PIN against the stored key in minutes. |
+| 8 | A tablet the engine has never seen starts at its first entry; a gap is logged and skipped | A restored or reset server must never stop a tablet for good. |
+| 9 | While the screen is locked, saved entries keep sending | Readings reach the hospital even if nobody touches the tablet; the key leaves memory at sign-out or when the app closes. |
+| 10 | Sign-out with nothing waiting deletes the person's key and data from the tablet; with entries waiting, they stay locked there | R-11's warning, plus nothing is lost. |
+| 11 | Sent entries stay on the tablet as the case history until 24 hours after handover | R-5's 24-hour purge, applied to cases as well as to the summary cache. |
+| 12 | `BreakglassAuditApi.recordOfflineRead` takes the ingest transaction | The audit record of a summary read offline is stored exactly when its entry is acknowledged. |

@@ -8,22 +8,33 @@ import { IsoDateTime, ShortId, Uuid } from './common.js';
  * (seq 1, 2, 3 ... for each crew member on each tablet) and sends the
  * entries in that order to POST /api/v1/entries. The engine stores each
  * entry once and answers with ack_seq, the highest number it has stored
- * with no gap before it. The app then deletes the entries up to ack_seq.
+ * with no gap before it. The app then counts every entry up to ack_seq as sent.
  */
 
 /** Hard limits: values outside these are impossible and are refused. */
+export const VITAL_LIMITS = {
+  /** beats per minute */
+  heart_rate: [0, 300],
+  /** mmHg */
+  systolic_bp: [0, 300],
+  /** mmHg */
+  diastolic_bp: [0, 250],
+  /** breaths per minute */
+  resp_rate: [0, 100],
+  /** oxygen saturation in % */
+  spo2: [0, 100],
+} as const;
+
+const vital = (field: keyof typeof VITAL_LIMITS) =>
+  z.number().int().min(VITAL_LIMITS[field][0]).max(VITAL_LIMITS[field][1]).optional();
+
 export const VitalSigns = z
   .object({
-    /** beats per minute */
-    heart_rate: z.number().int().min(0).max(300).optional(),
-    /** mmHg */
-    systolic_bp: z.number().int().min(0).max(300).optional(),
-    /** mmHg */
-    diastolic_bp: z.number().int().min(0).max(250).optional(),
-    /** breaths per minute */
-    resp_rate: z.number().int().min(0).max(100).optional(),
-    /** oxygen saturation in % */
-    spo2: z.number().int().min(0).max(100).optional(),
+    heart_rate: vital('heart_rate'),
+    systolic_bp: vital('systolic_bp'),
+    diastolic_bp: vital('diastolic_bp'),
+    resp_rate: vital('resp_rate'),
+    spo2: vital('spo2'),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'Record at least one vital sign',
@@ -130,7 +141,10 @@ export const PostEntriesResponse = z.object({
   ack_seq: z.number().int().min(0),
   /** Entries stored by this request. */
   applied: z.number().int().min(0),
-  /** Entries that were already stored before (safe retries). */
+  /**
+   * Entries this request did not store: already stored before (a safe retry), or
+   * about another ambulance's case. Either way they count as done.
+   */
   skipped: z.number().int().min(0),
 });
 export type PostEntriesResponse = z.infer<typeof PostEntriesResponse>;
