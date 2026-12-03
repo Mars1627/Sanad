@@ -1,7 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { type OutboxEventInput, parseEvent } from '@rapidmed/contracts';
 import type { Queryable } from '../../platform/db/database.js';
-import { SseHub } from './sse-hub.js';
 
 /**
  * What other modules may ask of Notification (exported from index.ts).
@@ -13,22 +12,18 @@ import { SseHub } from './sse-hub.js';
  *   });
  *
  * Pass the transaction you are already in, so the event is saved together with
- * your change or not at all (transactional outbox, ADR-007).
+ * your change or not at all (transactional outbox, SAD Table 11). OutboxRelay then
+ * sends it to the open portal streams, usually within half a second.
  */
 @Injectable()
 export class NotificationApi {
-  private readonly logger = new Logger('Notification');
-  private nextId = 1;
-
-  constructor(private readonly hub: SseHub) {}
-
-  /**
-   * STUB: sends the event to open portal streams at once and keeps nothing.
-   * Feature 3 writes it to the outbox table inside `tx` instead.
-   */
-  async enqueue(_tx: Queryable, input: OutboxEventInput): Promise<void> {
+  /** Throws if the event has a field its type does not allow (IDs only, C8). */
+  async enqueue(tx: Queryable, input: OutboxEventInput): Promise<void> {
     const event = parseEvent(input);
-    const delivered = this.hub.publish({ ...event, event_id: String(this.nextId++) });
-    this.logger.debug(`${event.type} ${event.subject_id} sent to ${delivered} stream(s)`);
+    await tx.query('INSERT INTO notify.outbox_event (type, subject_id, data) VALUES ($1, $2, $3)', [
+      event.type,
+      event.subject_id,
+      event.data,
+    ]);
   }
 }

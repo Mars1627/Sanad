@@ -12,9 +12,13 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @rapidmed/engine test:e2e",
+    "check:offline-vitals": "node e2e/offline-vitals.mjs",
     "typecheck": "pnpm -r typecheck",
     "dev:engine": "pnpm --filter @rapidmed/engine dev",
     "dev:app": "pnpm --filter @rapidmed/paramedic-app dev",
     "dev:portal": "pnpm --filter @rapidmed/portal dev"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
   }
 }

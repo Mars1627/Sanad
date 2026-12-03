@@ -4,6 +4,8 @@ import { NotificationModule } from '../notification/index.js';
 import { ReservationModule } from '../reservation/index.js';
 import { EntriesController } from './entries.controller.js';
 import { IncomingController } from './incoming.controller.js';
+import { IngestRepository } from './ingest.repository.js';
+import { IngestService } from './ingest.service.js';
 
 /**
  * Vitals ingest (SAD Table 7). Owner: Omar.
@@ -13,5 +15,6 @@ import { IncomingController } from './incoming.controller.js';
 @Module({
   imports: [ReservationModule, NotificationModule, BreakglassAuditModule],
   controllers: [EntriesController, IncomingController],
+  providers: [IngestRepository, IngestService],
 })
 export class VitalsModule {}
