@@ -1,0 +1,131 @@
+/* Large type and touch targets: crews use the tablet with gloves on (QAS-7). */
+:root {
+  --red: #c62828;
+  --red-dark: #8e1b1b;
+  --ink: #1d1d1f;
+  --muted: #5f6368;
+  --line: #d9dce1;
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --ok: #1e7d32;
+  --warn: #b26a00;
+  --radius: 14px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 18px;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.screen {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.narrow {
+  max-width: 440px;
+  padding-top: 10vh;
+}
+
+.brand {
+  color: var(--red);
+  font-size: 2.2rem;
+  margin: 0;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+
+input,
+select {
+  font: inherit;
+  min-height: 56px;
+  padding: 0 14px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--red);
+}
+
+button {
+  font: inherit;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 2px solid var(--line);
+  background: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+  font-weight: 700;
+}
+
+button.big {
+  min-height: 64px;
+  font-size: 1.15rem;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.card h2 {
+  margin: 0 0 6px;
+  font-size: 1.2rem;
+}
+
+.error {
+  color: var(--red-dark);
+  background: #fdecea;
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin: 0;
+}

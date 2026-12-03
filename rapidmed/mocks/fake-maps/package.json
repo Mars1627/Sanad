@@ -1,0 +1,11 @@
+{
+  "name": "@rapidmed/fake-maps",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stand-in for the Google Routes API, for tests and demos (owner: Ziad)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.ts",
+    "dev": "node --watch server.ts"
+  }
+}
