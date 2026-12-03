@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { BedType, LatLon, ReservationStatus } from '@rapidmed/contracts';
+import type { DestinationAdvisor } from './destination-advisor.js';
 import { ReservationService } from './reservation.service.js';
 
 /** One patient on the way to a hospital, as Reservation knows it (no patient data, IDs only). */
@@ -25,7 +26,7 @@ export interface HospitalWithBeds {
 
 /**
  * What other modules may ask of Reservation (exported from index.ts).
- * Owner: Ziad. Keep these signatures when the stub becomes real, so callers do not change.
+ * Owner: Omar (Feature 1). The signatures are the ones the stub had, so callers did not change.
  */
 @Injectable()
 export class ReservationApi {
@@ -36,31 +37,30 @@ export class ReservationApi {
    * Vitals ingest uses it for the hospital's incoming list (US-07).
    */
   async whoIsComing(hospitalId: string): Promise<IncomingReservation[]> {
-    return this.reservations.heldReservations(hospitalId).map((r) => ({
-      reservation_id: r.reservation_id,
-      incident_id: r.incident_id,
-      hospital_id: r.hospital_id,
-      bed_type: r.bed_type,
-      status: r.status,
-      eta: r.eta,
-      eta_estimated: true,
+    return (await this.reservations.heldAt(hospitalId)).map((hold) => ({
+      reservation_id: hold.reservation_id,
+      incident_id: hold.incident_id,
+      hospital_id: hold.hospital_id,
+      bed_type: hold.bed_type,
+      status: hold.status!,
+      eta: hold.eta!.toISOString(),
+      eta_estimated: hold.eta_estimated,
     }));
   }
 
-  /** Hospitals with at least one free bed of this type. Ranking uses it (US-03). */
+  /** Active hospitals with at least one free bed of this type. Ranking uses it (US-03). */
   async hospitalsWithFreeBeds(bedType: BedType): Promise<HospitalWithBeds[]> {
-    return this.reservations
-      .listHospitals()
-      .map((hospital) => {
-        const beds = hospital.beds.find((b) => b.bed_type === bedType);
-        return {
-          hospital_id: hospital.hospital_id,
-          name: hospital.name,
-          location: hospital.location,
-          free_beds: beds ? Math.max(0, beds.available - beds.held) : 0,
-          capacity_updated_at: beds?.updated_at ?? null,
-        };
-      })
-      .filter((hospital) => hospital.free_beds > 0);
+    return (await this.reservations.withFreeBeds(bedType)).map((hospital) => ({
+      hospital_id: hospital.hospital_id,
+      name: hospital.name,
+      location: { lat: hospital.lat, lon: hospital.lon },
+      free_beds: hospital.free_beds,
+      capacity_updated_at: hospital.updated_at?.toISOString() ?? null,
+    }));
+  }
+
+  /** Ranking registers itself here at start, for arrival times and the next-best hospital. */
+  useAdvisor(advisor: DestinationAdvisor): void {
+    this.reservations.useAdvisor(advisor);
   }
 }

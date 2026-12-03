@@ -18,3 +18,20 @@ export function shouldReload(type: EventType | 'ready', data: unknown, hospitalI
       return false; // beds, commands and ambulances have their own screens
   }
 }
+
+/**
+ * The beds panel (US-06) reloads when this hospital's beds change: the coordinator
+ * set them (capacity.changed), or a crew held or gave back a bed (reservation.changed).
+ */
+export function shouldReloadBeds(type: EventType | 'ready', data: unknown, hospitalId: string): boolean {
+  const ids = (data ?? {}) as { hospital_id?: string };
+  switch (type) {
+    case 'ready':
+      return true;
+    case 'capacity.changed':
+    case 'reservation.changed':
+      return ids.hospital_id === hospitalId;
+    default:
+      return false;
+  }
+}

@@ -3,7 +3,7 @@ import { BedType, IsoDateTime, LatLon, ProblemDetails, ShortId, Uuid } from './c
 
 /**
  * Hospitals, beds and reservations (US-03, US-05, US-06, ASR-1, ASR-4).
- * Owner: Ziad (Ranking, Reservation, Routing adapter).
+ * Owner: Omar (Ranking, Reservation, Routing adapter; Feature 1).
  */
 
 /** POST /api/v1/destinations (paramedic): the top 3 hospitals for this patient. */
@@ -40,6 +40,12 @@ export const CreateReservationRequest = z.object({
   incident_id: Uuid,
   hospital_id: ShortId,
   bed_type: BedType,
+  /**
+   * Where the ambulance is now. Optional: it gives the hospital an arrival time and
+   * the crew a next-best hospital on 409. Without it the engine uses the position of
+   * this case's last POST /destinations.
+   */
+  location: LatLon.optional(),
 });
 export type CreateReservationRequest = z.infer<typeof CreateReservationRequest>;
 

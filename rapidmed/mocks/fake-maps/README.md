@@ -1,19 +1,41 @@
-# Fake maps service (owner: Ziad)
+# Fake maps service (owner: Omar, Feature 1)
 
-A stand-in for the Google Routes API, so we can test ranking without a Google key and
-switch the service off on purpose (QAS-2). `docker compose up` starts it as `fake-maps`
-on port 4001 inside the Compose network; the engine reaches it at `ROUTES_BASE_URL`.
+A stand-in for the Google Routes API route matrix, so ranking can be tested without a Google key,
+and the maps can be switched off on purpose (QAS-2). `docker compose up` starts it as `fake-maps`;
+the engine reaches it at `ROUTES_BASE_URL`, and your computer at http://localhost:4001.
 
-What is here now:
+## The route matrix (Google's shape)
 
-- `GET /health`
-- `POST /distanceMatrix/v2:computeRouteMatrix` with `{ origin, destinations }` that answers
-  a straight-line travel time for each destination.
+`POST /distanceMatrix/v2:computeRouteMatrix` with the `X-Goog-FieldMask` header (Google refuses a
+request without one, and so does this):
 
-What Feature 1 adds (see the work split):
+```json
+{
+  "origins": [{ "waypoint": { "location": { "latLng": { "latitude": 31.2, "longitude": 29.9 } } } }],
+  "destinations": [{ "waypoint": { "location": { "latLng": { "latitude": 31.21, "longitude": 29.94 } } } }],
+  "travelMode": "DRIVE",
+  "routingPreference": "TRAFFIC_AWARE"
+}
+```
 
-- An outage switch, for example `POST /control` with `{ "mode": "up" | "down" | "slow" }`,
-  so the QAS-2 test can make every call time out or fail.
-- A request counter, so a test can show the circuit breaker stops calling while open.
+It answers one element per origin and destination, like Google, leaving out indexes that are 0:
 
+```json
+[{ "status": {}, "condition": "ROUTE_EXISTS", "distanceMeters": 5152, "duration": "468s" }]
+```
+
+Times are the straight-line distance times 1.3 (roads), at about 40 km/h.
+
+## Switches for tests and demos
+
+| Request | What it does |
+| --- | --- |
+| `POST /control` with `{"mode": "slow"}` | Answers only after 5 s, so every call times out (an outage, QAS-2) |
+| `POST /control` with `{"mode": "down"}` | Answers 503 at once |
+| `POST /control` with `{"mode": "up", "delay_ms": 300}` | Back to normal, with a 300 ms delay (QAS-3) |
+| `POST /control` with `{"reset_stats": true}` | Sets the counters to 0 |
+| `GET /stats` | Mode, delay, route-matrix calls and elements received (shows the breaker stopping calls) |
+| `GET /health` | Up or not |
+
+Start settings: `PORT` (0 picks a free port and prints it), `MODE`, `DELAY_MS`.
 Run it on its own with `node server.ts` (Node 22.18 or later runs TypeScript files directly).
