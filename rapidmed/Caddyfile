@@ -2,10 +2,22 @@
 #   http://localhost:8080  paramedic app (PWA)
 #   http://localhost:8081  web portal
 # Both pass /api and /events to the engine, so each app talks to one origin only.
-# On the demo server, replace the ports with the domain name and Caddy adds HTTPS by itself.
+# On the demo server, replace each port with the site's domain name and add `import tls_policy`
+# inside the site: Caddy then gets the certificates by itself and serves HTTPS as below.
 
 {
 	admin off
+}
+
+# HTTPS as the SAD sets it (Section 4.1): TLS 1.3 only, and the key exchange must be the hybrid
+# X25519MLKEM768 (X25519 with ML-KEM-768, RFC 10024), so traffic recorded today cannot be
+# decrypted later with a quantum computer. Current Chrome, Edge, Firefox and Safari offer it;
+# a browser that does not is refused rather than given a weaker connection.
+(tls_policy) {
+	tls {
+		protocols tls1.3
+		curves x25519mlkem768
+	}
 }
 
 (engine) {

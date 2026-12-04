@@ -36,17 +36,33 @@ export interface AppConfig {
   holdSweepMs: number;
   /** Where fake Sanad (or later real Sanad) is. */
   sanadBaseUrl: string;
+  /** RapidMed's client_id at Sanad (SMART Backend Services). */
+  sanadClientId: string;
+  /** Sanad's token URL; also the "aud" of every client assertion RapidMed signs. */
+  sanadTokenUrl: string;
+  /** RapidMed's ML-DSA-65 private key for Sanad, made at first start. Never put it in git. */
+  sanadClientKeyFile: string;
+  /** Where the matching public key is written, as a JWK Set to register with Sanad. */
+  sanadClientJwksFile: string;
+  /** Give up on one Sanad request after this long (ADR-005: 2 s). */
+  sanadTimeoutMs: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
 const DEV_JWT_SECRET = 'dev-only-secret-change-me';
 
+/** HS256 needs a secret of at least 256 bits; that also keeps 128-bit strength against quantum search. */
+const MIN_JWT_SECRET_BYTES = 32;
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const jwtSecret = env.JWT_SECRET ?? DEV_JWT_SECRET;
   if (jwtSecret === DEV_JWT_SECRET && env.NODE_ENV === 'production') {
     console.warn('JWT_SECRET is not set: using the development secret. Set JWT_SECRET before any real use.');
+  } else if (Buffer.byteLength(jwtSecret) < MIN_JWT_SECRET_BYTES && env.NODE_ENV === 'production') {
+    console.warn(`JWT_SECRET is shorter than ${MIN_JWT_SECRET_BYTES} bytes. Use at least 32 random bytes, for example: openssl rand -base64 32`);
   }
+  const sanadBaseUrl = env.SANAD_BASE_URL ?? 'http://localhost:4002';
   return {
     port: toInt(env.PORT, 3000),
     databaseUrl: env.DATABASE_URL ?? 'postgres://rapidmed:rapidmed@localhost:5433/rapidmed',
@@ -65,7 +81,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     routesQuotaShare: toNumber(env.ROUTES_QUOTA_SHARE, 0.9),
     holdGraceMs: toInt(env.HOLD_GRACE_MS, 30 * 60_000),
     holdSweepMs: toInt(env.HOLD_SWEEP_MS, 30_000),
-    sanadBaseUrl: env.SANAD_BASE_URL ?? 'http://localhost:4002',
+    sanadBaseUrl,
+    sanadClientId: env.SANAD_CLIENT_ID ?? 'rapidmed-engine',
+    sanadTokenUrl: env.SANAD_TOKEN_URL ?? `${sanadBaseUrl}/oauth/token`,
+    sanadClientKeyFile: env.SANAD_CLIENT_KEY_FILE ?? '.keys/sanad-client-key.json',
+    sanadClientJwksFile: env.SANAD_CLIENT_JWKS_FILE ?? '.keys/sanad-client.jwks.json',
+    sanadTimeoutMs: toInt(env.SANAD_TIMEOUT_MS, 2000),
   };
 }
 
