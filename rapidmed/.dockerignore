@@ -7,3 +7,5 @@
 **/playwright-report
 .env
 docs
+# Signing keys made by `pnpm dev:engine` on this computer: never copy them into an image.
+**/.keys
