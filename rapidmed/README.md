@@ -60,6 +60,7 @@ docker compose up -d db      # only the database, on localhost:5433
 pnpm dev:engine              # engine on http://localhost:3000, restarts on save
 pnpm dev:app                 # paramedic app on http://localhost:5173
 pnpm dev:portal              # portal on http://localhost:5174
+pnpm dev:sanad               # fake Sanad on http://localhost:4002, accepting this engine's key
 ```
 
 The two web apps pass `/api` (and `/events`) to the engine on port 3000, so each app talks

@@ -17,6 +17,7 @@
     "dev:engine": "pnpm --filter @rapidmed/engine dev",
     "dev:app": "pnpm --filter @rapidmed/paramedic-app dev",
     "dev:portal": "pnpm --filter @rapidmed/portal dev",
+    "dev:sanad": "pnpm --filter @rapidmed/fake-sanad dev",
     "check:boundaries": "depcruise apps/engine/src apps/paramedic-app/src apps/portal/src packages/contracts/src --config .dependency-cruiser.cjs"
   },
   "devDependencies": {

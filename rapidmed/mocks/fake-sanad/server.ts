@@ -7,19 +7,23 @@
  *
  * Settings: PORT (0 picks a free one and prints it), CLIENT_ID (RapidMed's client_id),
  * TOKEN_URL (this token URL as RapidMed sees it), REGISTERED_KEYS_FILE (RapidMed's public
- * keys, a JWK Set), and TLS_CERT_FILE with TLS_KEY_FILE to answer over TLS 1.3 with the
- * hybrid ML-KEM key exchange only, as Sanad does.
+ * keys, a JWK Set; by default the one `pnpm dev:engine` writes in apps/engine/.keys/), and
+ * TLS_CERT_FILE with TLS_KEY_FILE to answer over TLS 1.3 with the hybrid ML-KEM key exchange
+ * only, as Sanad does.
  */
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { checkClientAssertion, readRegisteredKeys } from './client-auth.ts';
 
 const port = Number(process.env.PORT ?? 4002);
 const clientId = process.env.CLIENT_ID ?? 'rapidmed-engine';
-const keysFile = process.env.REGISTERED_KEYS_FILE ?? './registered-keys.json';
+// Without a setting, the public key the engine writes when it runs on this computer (pnpm dev:engine).
+const keysFile =
+  process.env.REGISTERED_KEYS_FILE ?? fileURLToPath(new URL('../../apps/engine/.keys/sanad-client.jwks.json', import.meta.url));
 const tls = process.env.TLS_CERT_FILE && process.env.TLS_KEY_FILE
   ? { cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE) }
   : null;

@@ -49,8 +49,9 @@ engine, `SanadSignIn.bearer()` gets and reuses the token
 | `PORT` | Port to listen on; 0 picks a free one and prints it | `4002` |
 | `CLIENT_ID` | RapidMed's client_id | `rapidmed-engine` |
 | `TOKEN_URL` | This token URL as RapidMed sees it (the `aud` it must sign) | `http://localhost:<port>/oauth/token` |
-| `REGISTERED_KEYS_FILE` | RapidMed's registered public keys (JWK Set) | `./registered-keys.json` |
+| `REGISTERED_KEYS_FILE` | RapidMed's registered public keys (JWK Set) | `apps/engine/.keys/sanad-client.jwks.json`, the one `pnpm dev:engine` writes |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | If both are set: answer over TLS 1.3 with the hybrid X25519MLKEM768 or SecP256r1MLKEM768 key exchange only, as Sanad does | not set (plain HTTP inside Compose) |
 
-Run it on its own with `node server.ts`. It needs Node 24.7 or later for ML-DSA, and runs
-TypeScript files directly.
+Run it on its own with `pnpm dev:sanad` from the `rapidmed/` folder (or `node server.ts` here),
+next to `pnpm dev:engine`: it then accepts the key the engine made on this computer. It needs
+Node 24.7 or later for ML-DSA, and runs TypeScript files directly.
