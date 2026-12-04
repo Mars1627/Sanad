@@ -7,3 +7,5 @@ coverage/
 test-results/
 playwright-report/
 e2e/screenshots/
+# Signing keys made at first start (RapidMed's ML-DSA-65 key for Sanad). Never commit them.
+.keys/

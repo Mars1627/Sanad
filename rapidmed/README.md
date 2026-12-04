@@ -25,7 +25,8 @@ The first build takes a few minutes. When the log says `RapidMed engine is liste
 Every demo account uses the password `rapidmed-demo`. The data is made up (constraint C4).
 The paramedic app works only on `localhost` or over HTTPS: browsers allow its encryption and
 offline mode nowhere else. To try it on a real tablet, put the stack behind a domain name and
-Caddy adds HTTPS by itself (see the [`Caddyfile`](Caddyfile)).
+Caddy adds HTTPS by itself, as the SAD sets it: TLS 1.3 with the hybrid X25519MLKEM768 key
+exchange (see the [`Caddyfile`](Caddyfile)).
 
 | Account | Role | Belongs to |
 | --- | --- | --- |
@@ -46,11 +47,12 @@ What runs (all from one [`Dockerfile`](Dockerfile) and [`docker-compose.yml`](do
 | `engine` | The dispatch and routing engine (NestJS), one process with every module |
 | `db` | PostgreSQL 17, one schema per module |
 | `fake-maps` | Stand-in for the Google Routes API ([README](mocks/fake-maps/README.md)) |
-| `fake-sanad` | Stand-in for Sanad's FHIR API ([README](mocks/fake-sanad/README.md)) |
+| `fake-sanad` | Stand-in for Sanad's FHIR API and its sign-in ([README](mocks/fake-sanad/README.md)) |
 
 ## Work on the code
 
-You need Node 24 and pnpm 10 (`npm install -g pnpm@10.28.0`).
+You need Node 24 (24.7 or later, for ML-DSA in the sign-in to Sanad) and pnpm 10
+(`npm install -g pnpm@10.28.0`).
 
 ```bash
 pnpm install                 # also builds packages/contracts
@@ -58,6 +60,7 @@ docker compose up -d db      # only the database, on localhost:5433
 pnpm dev:engine              # engine on http://localhost:3000, restarts on save
 pnpm dev:app                 # paramedic app on http://localhost:5173
 pnpm dev:portal              # portal on http://localhost:5174
+pnpm dev:sanad               # fake Sanad on http://localhost:4002, accepting this engine's key
 ```
 
 The two web apps pass `/api` (and `/events`) to the engine on port 3000, so each app talks
@@ -83,6 +86,8 @@ GitHub runs all of these on every pull request ([`.github/workflows/rapidmed.yml
 Put unit tests beside the file they test (`thing.spec.ts`) and API tests in `apps/engine/test/`.
 The API tests for QAS-2, QAS-3 and QAS-4 print what they measured; add `--reporter=verbose`
 to see it, for example `pnpm --filter @rapidmed/engine test:e2e --reporter=verbose`.
+The tests of the sign-in to Sanad need ML-DSA (Node 24.7 or later); on an older Node they are
+skipped, and CI runs them.
 
 One more check runs in real browsers against the running stack (not in CI). It records vital
 signs with and without a signal, closes the app, opens it again offline, and checks that the
@@ -124,7 +129,7 @@ what will replace it.
 | Break-glass and audit | `modules/breakglass-audit` | Marwan | Stub | `POST /summaries/consent`, `POST /summaries/break-glass`, `GET /audit/records` |
 | Fleet tracking | `modules/fleet` | After Milestone 3 | Stub | `POST /ambulances/{id}/positions`, `GET /ambulances` |
 | Routing adapter | `adapters/routing` | Omar | Working (Feature 1): route matrix with time-out, breaker, cache, quota and fallback | `TravelTimePort` |
-| Sanad client | `adapters/sanad-client` | Marwan | Stub: fixed summary | `PatientSummaryPort` |
+| Sanad client | `adapters/sanad-client` | Marwan (sign-in: Omar) | Sign-in to Sanad working (ML-DSA-65 client assertion, `SanadSignIn`); summary is a stub | `PatientSummaryPort` |
 | FCM adapter | `adapters/fcm` | After Milestone 3 (US-11) | Stub: writes to the log | `PushPort` |
 
 All endpoints start with `/api/v1`, except the live event stream `/events`.
@@ -151,6 +156,10 @@ All endpoints start with `/api/v1`, except the live event stream `/events`.
 8. **Every endpoint needs sign-in** unless it is marked `@Public()`. Add `@Roles(...)` with the
    roles from SAD Table 10, and `canSeeHospital(user, id)` for a hospital in the path.
 9. **Small pull requests to `main`, every day**, with tests, and CI green before merging.
+10. **Keys and secrets never go in git.** The engine makes its ML-DSA-65 key for Sanad at first
+    start, in `apps/engine/.keys/` (in Docker, the `engine-keys` volume), and writes only the
+    public key out for registration. Every TLS connection the engine opens uses TLS 1.3 with a
+    hybrid ML-KEM key exchange by itself ([`tls-policy.ts`](apps/engine/src/platform/tls-policy.ts)).
 
 ## Feature 1: choose a hospital and hold a bed
 
