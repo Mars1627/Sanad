@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import pg from 'pg';
@@ -29,11 +32,15 @@ export async function startTestEngine(env: Record<string, string> = {}): Promise
   url.pathname = `/${name}`;
   const databaseUrl = url.toString();
 
+  // Each test engine gets its own signing key for Sanad, outside the repository.
+  const keys = mkdtempSync(join(tmpdir(), 'rapidmed-test-keys-'));
   const settings: Record<string, string> = {
     DATABASE_URL: databaseUrl,
     JWT_SECRET: 'test-secret',
     OUTBOX_POLL_MS: '50',
     SEED_DEMO_ACCOUNTS: 'true',
+    SANAD_CLIENT_KEY_FILE: join(keys, 'sanad-client-key.json'),
+    SANAD_CLIENT_JWKS_FILE: join(keys, 'sanad-client.jwks.json'),
     ...env,
   };
   const before = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
