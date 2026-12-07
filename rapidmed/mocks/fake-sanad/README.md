@@ -40,6 +40,9 @@ engine, `SanadSignIn.bearer()` gets and reuses the token
 
 - `Patient`, `Condition` and `MedicationStatement` reads, the batch call and more made-up patients.
 - The rate limit of 60 requests in any 60 s, answering 429 above it (QAS-6).
+- The summary's lease, as Sanad keeps it: the batch answer names the summary (`X-Summary-Id`)
+  and when its lease ends (`X-Lease-Expires`, 5 minutes ahead); `POST /fhir/$renew` extends the
+  lease or answers 410 (wipe it now), and `POST /fhir/$hand-over` ends it (ADR-005).
 - Switches for slow answers, refusals and being down (R-3), and a request log.
 
 ## Settings
