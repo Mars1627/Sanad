@@ -114,7 +114,7 @@ package "sanad and routing schemas: adapters" as adapterSchemas #line.dashed {
     --
     {field} summary (encrypted)
     fetched_at
-    {field} purge_at (24 h after handover)
+    {field} lease_until (wiped at handover)
   }
   entity route_quota {
     <b>PK month</b>

@@ -38,7 +38,7 @@ Container_Boundary(engine, "Dispatch and routing engine (Node.js 24, NestJS)") {
   Component(mods, "Six domain modules", "Components (Figure 3)", "Vitals ingest, Ranking, Reservation, Fleet tracking, Notification, and Break-glass and audit. Each calls an outside service only through a port")
   Component(fcmAdapter, "FCM adapter", "Push port", "sendWakeUp(registration, event)")
   Component(routing, "Routing adapter", "Travel-time port", "travelTimes(origin, hospitals)")
-  Component(sanadClient, "Sanad FHIR client", "Patient-summary port", "getSummary(request); setPurgeTime(incident, at)", $tags="patient")
+  Component(sanadClient, "Sanad FHIR client", "Patient-summary port", "getSummary(request); handOver(incident)", $tags="patient")
 }
 
 ' ---------- the database and the external systems ----------
