@@ -106,8 +106,8 @@ describe('QAS-1: offline vital signs survive outages and closures', () => {
     let outages = 0;
 
     for (let i = 1; i <= 500; i++) {
-      if (i % 25 === 0) {
-        engine.online = !engine.online; // 20 outages of 25 entries each
+      if (i % 12 === 0 && i <= 480) {
+        engine.online = !engine.online; // 20 outages of 12 entries each, then the signal stays
         if (!engine.online) outages++;
       }
       if (next() < 0.05) engine.loseNextAnswer = true;
@@ -129,7 +129,7 @@ describe('QAS-1: offline vital signs survive outages and closures', () => {
     do await sync.runUntilQuiet();
     while (sync.current().state !== 'idle' && ++attempts < 3);
 
-    expect(outages).toBe(10);
+    expect(outages).toBe(20);
     const local = await readEntries(db, session);
     expect(local).toHaveLength(500);
     expect(engine.stored.map((e) => e.entry_id)).toEqual(local.map((e) => e.entry_id));

@@ -1,0 +1,40 @@
+@startuml m3_breaker
+' RapidMed: the routing adapter's circuit breaker and fallback (UML state machine)
+' CSE4203 Principles of Software Architecture, Milestone 3, Section 1.3, Figure 6.
+' Render:  java -jar plantuml.jar -tpng m3_breaker.puml
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 15
+skinparam dpi 200
+skinparam state {
+  BackgroundColor #E7EEF6
+  BorderColor #1F4E79
+  ArrowColor #555555
+  FontSize 15
+}
+hide empty description
+
+title The routing adapter's circuit breaker (ADR-004)
+
+state "Closed" as closed : Each ranking asks the maps provider\n(Google or the fake) for the hospitals\nnot in the 5-minute cache, with a\n1.5 s time-out, so a slow provider costs\nat most 1.5 s of the 3 s budget.\nFailures in a row: 0 to 2.
+state "Open" as open #FCE4D6 : No ranking calls the provider: each uses\na cached time up to 30 min old, else the\nstraight-line time at 40 km/h, and the list\nis marked "estimated".\nEvery 30 s: one probe call.
+
+[*] --> closed
+closed --> closed : an answer\n(failures reset to 0)
+closed -[#1F4E79,bold]-> open : <color:#1F4E79><b>3rd failure or time-out in a row</b></color>
+open --> open : probe fails\n(next probe in 30 s)
+open -[#1F4E79,bold]-> closed : <color:#1F4E79><b>probe answered</b></color>
+
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 14
+legend bottom left
+<b><size:15>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#E7EEF6><b> State </b>| The breaker's state, with what a ranking does in it |
+|<#FCE4D6><b> Orange state </b>| Degraded: answers come back, marked "estimated" |
+|<b> ● → </b>| Start: the engine starts with the breaker closed |
+|<color:#1F4E79><b> bold blue arrow </b></color>| The transitions QAS-2 measures |
+|<b> → label </b>| Transition, labelled with the event that causes it |
+endlegend
+@enduml

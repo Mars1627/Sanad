@@ -15,6 +15,7 @@
     "check:offline-vitals": "node e2e/offline-vitals.mjs",
     "check:sanad-limit": "node e2e/sanad-limit.mjs",
     "check:walkthrough": "node e2e/walkthrough.mjs",
+    "check:latency": "node e2e/latency-sample.mjs",
     "typecheck": "pnpm -r typecheck",
     "dev:engine": "pnpm --filter @rapidmed/engine dev",
     "dev:app": "pnpm --filter @rapidmed/paramedic-app dev",

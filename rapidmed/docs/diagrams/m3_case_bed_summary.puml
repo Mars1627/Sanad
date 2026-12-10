@@ -1,0 +1,63 @@
+@startuml m3_case_bed_summary
+' RapidMed: one case, part 2: the three best hospitals, a bed held once, the patient's history
+' by break-glass (US-03, US-05, US-04). UML sequence diagram.
+' CSE4203 Principles of Software Architecture, Milestone 3, Section 1.2, Figure 3.
+' Render:  java -jar plantuml.jar -tpng m3_case_bed_summary.puml
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 17
+skinparam dpi 200
+skinparam sequenceMessageAlign left
+skinparam sequence {
+  ArrowColor #555555
+  LifeLineBorderColor #8C8C8C
+  ParticipantBorderColor #3C7FC0
+  ParticipantBackgroundColor #85BBF0
+  BoxBorderColor #8C8C8C
+}
+autonumber
+
+title One case, part 2: the three best hospitals, one bed, and the patient's history
+
+participant "Paramedic app\n(tablet)" as app #438DD5
+box "Engine (one process)" #F2F5F9
+participant "Ranking and\nrouting adapter" as ranking
+participant "Reservation" as reservation
+participant "Break-glass\nand audit" as audit
+participant "Sanad\nclient" as client
+end box
+database "PostgreSQL" as db #438DD5
+participant "Maps (fake\nor Google)" as maps #BFBFBF
+participant "Sanad\n(fake)" as sanad #BFBFBF
+
+== US-03: the three best hospitals ==
+app -> ranking : POST /destinations
+ranking -> reservation : hospitals with a free bed
+ranking -> maps : nearest 8 (1.5 s time-out)
+ranking --> app : top 3, live or "estimated"
+== US-05: one bed, held exactly once ==
+app -> reservation : POST /reservations\n+ Idempotency-Key
+reservation -[#1F4E79]> db : <color:#1F4E79><b>held + 1 only while</b></color>\n<color:#1F4E79><b>held < available (row lock)</b></color>
+reservation --> app : 201 held, or 409 NO_BED\nwith the next best
+== US-04: the patient's history by break-glass ==
+app -> audit : POST /summaries/break-glass\nwith a reason
+audit -[#1F4E79]> db : <color:#1F4E79><b>audit record first</b></color>\n<color:#1F4E79><b>(hash chain), else 503</b></color>
+audit -> client : summary, break-glass priority
+client -> sanad : one FHIR batch\n(limiter, 2 s time-out)
+sanad --> client : allergies, conditions,\nmedications
+client --> audit : summary
+audit --> app : shown, never stored
+
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 16
+legend bottom left
+<b>Legend</b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| The paramedic app and the database |
+|<#85BBF0><b> Component </b>| A module or adapter of the engine; the shaded box is its one process |
+|<#BFBFBF><b> Grey </b>| Outside RapidMed (a fake of it, or Google) |
+|<color:#1F4E79><b> bold blue arrow </b></color>| The step the tactic rests on (blue arrow, bold blue text) |
+|<b> → and - - → </b>| Call and reply, numbered in time order; a band names the use case |
+endlegend
+@enduml

@@ -3,7 +3,9 @@
 RapidMed helps an ambulance crew choose a hospital, hold a bed there and send the patient's
 vital signs ahead, even with no signal, so the hospital knows who is coming. This folder
 holds the working prototype for CSE4203 Milestone 3. The design it follows is the
-Software Architecture Document in [`docs/milestone-2`](docs/milestone-2).
+Software Architecture Document in [`docs/milestone-2`](docs/milestone-2). The Milestone 3 report
+is in [`docs/milestone-3`](docs/milestone-3) and the Milestone 4 evaluation in
+[`docs/milestone-4`](docs/milestone-4).
 
 ## Start everything
 
@@ -128,6 +130,11 @@ hospitals, a bed hold and its retry, the portal's incoming list, consent and bre
 the audit log, Sanad partly down and too slow, the maps down (skipped when the engine uses
 Google), and the handover.
 
+`pnpm check:latency` times 40 rankings (QAS-3) and 50 break-glass reads (QAS-5) on the running
+stack and prints the 50th, 95th and 99th percentiles and how many rankings were live. With Google
+each ranking costs up to 8 route requests, so a project with a quota of 100 a day runs out after
+about 12 rankings; the rest are answered as estimates.
+
 ## How the code is laid out
 
 ```text
@@ -142,7 +149,7 @@ rapidmed/
   packages/contracts/       every request, response and event shape (zod), used by all three apps
   mocks/fake-maps/          fake Google Routes API
   mocks/fake-sanad/         fake Sanad FHIR API
-  docs/                     Milestone 1 and 2 documents and diagrams
+  docs/                     Milestone 1 to 4 documents and diagrams
 ```
 
 Each SAD component has one folder (SAD Tables 7 and 12). Every stub file says at the top
