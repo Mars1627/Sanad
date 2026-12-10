@@ -40,6 +40,8 @@ services:
       SANAD_CLIENT_ID: rapidmed-engine
       SANAD_CLIENT_KEY_FILE: /var/lib/rapidmed/keys/sanad-client-key.json
       SANAD_CLIENT_JWKS_FILE: /var/lib/rapidmed/registration/rapidmed.jwks.json
+      SANAD_RATE_LIMIT: ${SANAD_RATE_LIMIT:-60}
+      SANAD_BREAK_GLASS_SLOTS: ${SANAD_BREAK_GLASS_SLOTS:-3}
     volumes:
       - engine-keys:/var/lib/rapidmed/keys
       - sanad-registration:/var/lib/rapidmed/registration
@@ -93,6 +95,8 @@ services:
     volumes:
       # Only RapidMed's public key; the private key stays in the engine's own volume.
       - sanad-registration:/registered:ro
+    ports:
+      - "127.0.0.1:${SANAD_PORT:-4002}:4002"
 
 volumes:
   db-data:

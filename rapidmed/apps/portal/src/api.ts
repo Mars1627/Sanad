@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  AuditRecordsResponse,
   HospitalCapacity,
   HospitalListResponse,
   IncomingResponse,
@@ -87,4 +88,14 @@ export function getCapacity(hospitalId: string, token: string): Promise<Hospital
 /** PUT /hospitals/{id}/capacity (the hospital's coordinator): set available beds of one type. */
 export function updateCapacity(hospitalId: string, body: UpdateCapacityRequest, token: string): Promise<HospitalCapacity> {
   return api(`/hospitals/${encodeURIComponent(hospitalId)}/capacity`, { method: 'PUT', body, token, schema: HospitalCapacity });
+}
+
+/** GET /audit/records (supervisor): tamper-evident break-glass and consent access log (US-13, Feature 2). */
+export function listAuditRecords(
+  params: { from: string; to: string; flagged_only?: boolean },
+  token: string,
+): Promise<AuditRecordsResponse> {
+  const qs = new URLSearchParams({ from: params.from, to: params.to });
+  if (params.flagged_only) qs.set('flagged_only', 'true');
+  return api(`/audit/records?${qs.toString()}`, { token, schema: AuditRecordsResponse });
 }

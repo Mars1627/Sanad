@@ -46,6 +46,10 @@ export interface AppConfig {
   sanadClientJwksFile: string;
   /** Give up on one Sanad request after this long (ADR-005: 2 s). */
   sanadTimeoutMs: number;
+  /** Max FHIR requests sent to Sanad in any rolling 60 s window (ADR-005, QAS-6: 60). */
+  sanadRateLimit: number;
+  /** Out of sanadRateLimit, how many slots are reserved for break-glass requests (ADR-005: 3). */
+  sanadBreakGlassSlots: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -87,6 +91,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sanadClientKeyFile: env.SANAD_CLIENT_KEY_FILE ?? '.keys/sanad-client-key.json',
     sanadClientJwksFile: env.SANAD_CLIENT_JWKS_FILE ?? '.keys/sanad-client.jwks.json',
     sanadTimeoutMs: toInt(env.SANAD_TIMEOUT_MS, 2000),
+    sanadRateLimit: toInt(env.SANAD_RATE_LIMIT, 60),
+    sanadBreakGlassSlots: toInt(env.SANAD_BREAK_GLASS_SLOTS, 3),
   };
 }
 

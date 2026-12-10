@@ -13,6 +13,7 @@
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @rapidmed/engine test:e2e",
     "check:offline-vitals": "node e2e/offline-vitals.mjs",
+    "check:sanad-limit": "node e2e/sanad-limit.mjs",
     "typecheck": "pnpm -r typecheck",
     "dev:engine": "pnpm --filter @rapidmed/engine dev",
     "dev:app": "pnpm --filter @rapidmed/paramedic-app dev",

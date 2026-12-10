@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { useApp, useCases } from '../app-state.js';
 import { Confirm } from '../components/Confirm.js';
 import { HospitalPanel } from '../components/HospitalPanel.js';
+import { PatientHistory } from '../components/PatientHistory.js';
 import { SyncBadge } from '../components/SyncBadge.js';
 import { TriagePicker } from '../components/TriagePicker.js';
 import { VitalsForm } from '../components/VitalsForm.js';
@@ -138,6 +139,8 @@ export function CaseScreen({ incidentId, onBack }: { incidentId: string; onBack:
           </form>
         )}
       </section>
+
+      <PatientHistory incidentId={incidentId} patientRef={view.patient_ref} />
 
       <HospitalPanel incidentId={incidentId} note={note} />
 
