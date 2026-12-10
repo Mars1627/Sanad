@@ -48,6 +48,7 @@ describe('BreakglassService', () => {
         order.push('sanad-fetch');
         return sampleSummary;
       }),
+      handOver: vi.fn(),
     };
 
     const service = new BreakglassService(db, audit, sanad);
@@ -69,7 +70,7 @@ describe('BreakglassService', () => {
     } as unknown as Database;
 
     const audit = { append: vi.fn() } as unknown as AuditRepository;
-    const sanad: PatientSummaryPort = { fetchSummary: vi.fn() };
+    const sanad: PatientSummaryPort = { fetchSummary: vi.fn(), handOver: vi.fn() };
 
     const service = new BreakglassService(db, audit, sanad);
 
@@ -92,7 +93,7 @@ describe('BreakglassService', () => {
   it('rejects break-glass with 400 REASON_MISSING before touching DB or Sanad', async () => {
     const db = { transaction: vi.fn() } as unknown as Database;
     const audit = { append: vi.fn() } as unknown as AuditRepository;
-    const sanad: PatientSummaryPort = { fetchSummary: vi.fn() };
+    const sanad: PatientSummaryPort = { fetchSummary: vi.fn(), handOver: vi.fn() };
 
     const service = new BreakglassService(db, audit, sanad);
 
@@ -122,7 +123,7 @@ describe('BreakglassService', () => {
       append: vi.fn(async (_tx, record) => ({ ...record, seq: 1, hash: 'h1' })),
     } as unknown as AuditRepository;
 
-    const sanad: PatientSummaryPort = { fetchSummary: vi.fn(async () => sampleSummary) };
+    const sanad: PatientSummaryPort = { fetchSummary: vi.fn(async () => sampleSummary), handOver: vi.fn() };
 
     const service = new BreakglassService(db, audit, sanad);
     await service.summary(
