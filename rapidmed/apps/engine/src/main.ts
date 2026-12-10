@@ -21,7 +21,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   configureApp(app);
   app.enableShutdownHooks();
-  await app.listen(config.port, '0.0.0.0');
+  await app.listen(config.port, config.host);
   Logger.log(`RapidMed engine is listening on port ${config.port}`, 'Bootstrap');
 }
 

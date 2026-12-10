@@ -137,6 +137,11 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(Number(process.env.PORT ?? 4001), () => {
+function onListening(): void {
   console.log(`fake-maps listening on port ${(server.address() as AddressInfo).port} (mode ${state.mode})`);
-});
+}
+
+// HOST=127.0.0.1 keeps it on this computer only (RapidMed.exe); unset, every interface (Docker).
+const port = Number(process.env.PORT ?? 4001);
+if (process.env.HOST) server.listen(port, process.env.HOST, onListening);
+else server.listen(port, onListening);
