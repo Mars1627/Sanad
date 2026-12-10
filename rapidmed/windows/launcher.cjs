@@ -171,7 +171,9 @@ async function main() {
     const check = await checkGoogleKey(settings.ROUTES_API_KEY, engineEnv.ROUTES_METHOD, engineEnv.ROUTES_BASE_URL);
     mapsLine = check.ok
       ? `Google Routes API, live traffic (downtown to Hospital 1: ${Math.round(check.seconds / 60)} min now)`
-      : `Google Routes API is NOT answering: ${check.message}. Travel times will be marked "estimate".`;
+      : check.quotaSpent
+        ? `Google Routes API: the key is valid, but ${QUOTA_SPENT}`
+        : `Google Routes API is NOT answering: ${check.message}. Travel times will be marked "estimate".`;
   }
 
   const appUrl = `http://localhost:${ports.app}`;
@@ -278,6 +280,10 @@ async function askForKey() {
         console.log(`it works: downtown to Hospital 1 takes ${Math.round(check.seconds / 60)} min right now.\n`);
         return key;
       }
+      if (check.quotaSpent) {
+        console.log(`the key is valid, but ${QUOTA_SPENT}\n`);
+        return key;
+      }
       console.log(`it does not work: ${check.message}`);
     }
     console.log('  Using the fake maps. Start "RapidMed.exe --change-key" to try another key.\n');
@@ -286,6 +292,10 @@ async function askForKey() {
     rl.close();
   }
 }
+
+const QUOTA_SPENT =
+  'Google says its quota is used up for now (see "Quotas" for the Routes API in the Google Cloud console). ' +
+  'Travel times are marked "estimate" until Google resets the quota; daily quotas reset at midnight Pacific time.';
 
 /** One computeRoutes (or route matrix) call from the demo point to Hospital 1. */
 async function checkGoogleKey(key, method, baseUrl) {
@@ -310,6 +320,9 @@ async function checkGoogleKey(key, method, baseUrl) {
     if (!res.ok) {
       const error = Array.isArray(body) ? body[0]?.error : body?.error;
       const reason = error?.details?.find((d) => d.reason)?.reason;
+      // 429: Google accepted the key and counted the call against the key's project, which is
+      // over one of its quotas (for example a daily cap on route requests). The key itself works.
+      if (res.status === 429) return { ok: false, quotaSpent: true, message: error?.message ?? 'quota exceeded' };
       const hint =
         reason === 'API_KEY_INVALID'
           ? 'Google says the key is not valid (check it was copied whole)'

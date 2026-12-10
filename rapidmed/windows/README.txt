@@ -41,6 +41,12 @@ Good to know
   database.
 - To change or remove the Google key, open a command prompt in this folder and
   run:  RapidMed.exe --change-key
+- If the window says the key's Google quota is used up, RapidMed still works:
+  travel times are marked "estimate" until Google resets the quota (daily
+  quotas reset at midnight Pacific time). A ranking asks Google for one route
+  per nearby hospital (up to 8), so a cap such as 100 route requests a day
+  runs out quickly; raise it under "Quotas" for the Routes API in the Google
+  Cloud console.
 - RapidMed uses the ports 8080, 8081, 3000, 4001, 4002 and 55432, on this PC
   only: nothing is opened to the network. If one is taken (for example by
   "docker compose up" of the same project), stop that program, or copy
