@@ -434,8 +434,12 @@ const server = tls
     createTlsServer({ ...tls, minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768:SecP256r1MLKEM768' }, onRequest)
   : createServer(onRequest);
 
-server.listen(port, () => {
+function onListening(): void {
   const actual = (server.address() as AddressInfo).port;
   tokenUrl ||= `${tls ? 'https' : 'http'}://localhost:${actual}/oauth/token`;
   console.log(`fake-sanad listening on port ${actual}`);
-});
+}
+
+// HOST=127.0.0.1 keeps it on this computer only (RapidMed.exe); unset, every interface (Docker).
+if (process.env.HOST) server.listen(port, process.env.HOST, onListening);
+else server.listen(port, onListening);

@@ -4,6 +4,8 @@
  */
 export interface AppConfig {
   port: number;
+  /** Address to listen on: every interface (Docker), or 127.0.0.1 (RapidMed.exe). */
+  host: string;
   databaseUrl: string;
   jwtSecret: string;
   /** Sign-in tokens last 12 hours and are not refreshed (SAD Section 4.1). */
@@ -74,6 +76,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const sanadBaseUrl = env.SANAD_BASE_URL ?? 'http://localhost:4002';
   return {
     port: toInt(env.PORT, 3000),
+    host: env.HOST || '0.0.0.0',
     databaseUrl: env.DATABASE_URL ?? 'postgres://rapidmed:rapidmed@localhost:5433/rapidmed',
     jwtSecret,
     jwtTtlSeconds: toInt(env.JWT_TTL_SECONDS, 12 * 60 * 60),
