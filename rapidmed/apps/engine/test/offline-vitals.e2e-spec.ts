@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { IncomingResponse, type OutboxEntry, PostEntriesResponse } from '@rapidmed/contracts';
+import { PATIENT_SUMMARY_PORT, type PatientSummaryPort } from '../src/adapters/sanad-client/index.js';
 import { authorized, hasDatabase, signIn, startTestEngine, type TestEngine } from './support/engine.js';
 import { openEventStream } from './support/events.js';
 
@@ -101,6 +102,33 @@ describe.skipIf(!hasDatabase)('Offline vital signs and the incoming list (integr
       ]),
     );
     expect(result.body).toEqual({ ack_seq: 2, applied: 2, skipped: 0 });
+  });
+
+  it('wipes the patient summary when the case is handed over, once (ADR-005)', async () => {
+    const sanad = engine.app.get<PatientSummaryPort>(PATIENT_SUMMARY_PORT, { strict: false });
+    const handOver = vi.spyOn(sanad, 'handOver');
+    try {
+      const device = randomUUID();
+      const incident = randomUUID();
+      const batch = entries(1, incident, [{ kind: 'incident_opened', payload: {} }, vitals(98), { kind: 'handover', payload: { hospital_id: 'h-01' } }]);
+
+      expect((await post(paramedic1, device, batch)).body).toEqual({ ack_seq: 3, applied: 3, skipped: 0 });
+      expect(handOver).toHaveBeenCalledTimes(1);
+      expect(handOver).toHaveBeenCalledWith(expect.anything(), incident);
+
+      // The same batch again stores nothing new, so nothing is wiped twice.
+      expect((await post(paramedic1, device, batch)).body).toEqual({ ack_seq: 3, applied: 0, skipped: 3 });
+      // Another ambulance's crew cannot hand this case over (paramedic3 is on amb-02).
+      const otherCrew = (await signIn(engine.baseUrl, 'paramedic3')).token;
+      expect((await post(otherCrew, randomUUID(), entries(1, incident, [{ kind: 'handover', payload: {} }], 30))).body).toEqual({
+        ack_seq: 1,
+        applied: 0,
+        skipped: 1,
+      });
+      expect(handOver).toHaveBeenCalledTimes(1);
+    } finally {
+      handOver.mockRestore();
+    }
   });
 
   it("never lets a crew change another ambulance's case, and never stops its tablet for it", async () => {

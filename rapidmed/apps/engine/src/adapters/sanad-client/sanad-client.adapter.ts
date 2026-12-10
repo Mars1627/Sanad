@@ -1,6 +1,7 @@
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import type { PatientSummary } from '@rapidmed/contracts';
 import { APP_CONFIG, type AppConfig } from '../../platform/config.js';
+import type { Queryable } from '../../platform/db/database.js';
 import { ProblemException, problems } from '../../platform/http/problem.js';
 import { buildSummaryBatch, mapBatchResponseToSummary } from './fhir-mapping.js';
 import type { PatientSummaryPort, SummaryRequest } from './patient-summary.port.js';
@@ -16,6 +17,7 @@ import { SanadSignIn, sanadUnavailable } from './sanad-sign-in.js';
  */
 @Injectable()
 export class SanadClientAdapter implements PatientSummaryPort, OnModuleDestroy {
+  private readonly logger = new Logger('SanadClient');
   private readonly limiter: SanadRateLimiter;
 
   constructor(
@@ -98,5 +100,17 @@ export class SanadClientAdapter implements PatientSummaryPort, OnModuleDestroy {
     } catch {
       throw sanadUnavailable('Sanad did not answer in time.');
     }
+  }
+
+  /**
+   * Break-glass and audit calls this when a case is handed over, with Vitals
+   * ingest's transaction (`tx`).
+   * STUB: nothing is kept yet, so nothing to wipe. Feature 2: delete the case's
+   * cached summaries with `tx`, then tell Sanad the lease can end ($hand-over)
+   * without waiting for the answer. If that call fails, only log it: nothing
+   * renews the lease any more, so it ends within 5 minutes anyway.
+   */
+  async handOver(_tx: Queryable, incidentId: string): Promise<void> {
+    this.logger.log(`(stub) case ${incidentId} handed over; no summary kept, nothing to wipe`);
   }
 }

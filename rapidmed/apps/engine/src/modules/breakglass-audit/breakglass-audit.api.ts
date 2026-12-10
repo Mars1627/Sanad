@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { PATIENT_SUMMARY_PORT, type PatientSummaryPort } from '../../adapters/sanad-client/index.js';
 import type { Queryable } from '../../platform/db/database.js';
 import { AuditRepository } from './audit.repository.js';
 
@@ -20,7 +21,10 @@ const MISSING_OFFLINE_REASON = 'No reason sent by the tablet';
  */
 @Injectable()
 export class BreakglassAuditApi {
-  constructor(private readonly audit: AuditRepository) {}
+  constructor(
+    private readonly audit: AuditRepository,
+    @Inject(PATIENT_SUMMARY_PORT) private readonly sanad: PatientSummaryPort,
+  ) {}
 
   /**
    * Vitals ingest calls this for each `summary_read` outbox entry. Writes the audit
@@ -43,5 +47,14 @@ export class BreakglassAuditApi {
       offline: true,
       flagged_for_review: read.access === 'break_glass',
     });
+  }
+
+  /**
+   * Vitals ingest calls this once for each handover it stores, with its transaction
+   * (`tx`). A patient summary is kept only while the case is open, so the handover
+   * wipes it, together with the handover itself (ADR-005, R-5).
+   */
+  async caseHandedOver(tx: Queryable, incidentId: string): Promise<void> {
+    await this.sanad.handOver(tx, incidentId);
   }
 }

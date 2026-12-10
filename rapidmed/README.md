@@ -129,7 +129,7 @@ what will replace it.
 | Break-glass and audit | `modules/breakglass-audit` | Marwan | Stub | `POST /summaries/consent`, `POST /summaries/break-glass`, `GET /audit/records` |
 | Fleet tracking | `modules/fleet` | After Milestone 3 | Stub | `POST /ambulances/{id}/positions`, `GET /ambulances` |
 | Routing adapter | `adapters/routing` | Omar | Working (Feature 1): route matrix with time-out, breaker, cache, quota and fallback | `TravelTimePort` |
-| Sanad client | `adapters/sanad-client` | Marwan (sign-in: Omar) | Sign-in to Sanad working (ML-DSA-65 client assertion, `SanadSignIn`); summary is a stub | `PatientSummaryPort` |
+| Sanad client | `adapters/sanad-client` | Marwan (sign-in: Omar) | Sign-in to Sanad working (ML-DSA-65 client assertion, `SanadSignIn`); summary and its wipe at handover are stubs | `PatientSummaryPort` |
 | FCM adapter | `adapters/fcm` | After Milestone 3 (US-11) | Stub: writes to the log | `PushPort` |
 
 All endpoints start with `/api/v1`, except the live event stream `/events`.
@@ -253,8 +253,8 @@ checks the engine against PostgreSQL; `pnpm check:offline-vitals` runs the whole
 | 8 | A tablet the engine has never seen starts at its first entry; a gap is logged and skipped | A restored or reset server must never stop a tablet for good. |
 | 9 | While the screen is locked, saved entries keep sending | Readings reach the hospital even if nobody touches the tablet; the key leaves memory at sign-out or when the app closes. |
 | 10 | Sign-out with nothing waiting deletes the person's key and data from the tablet; with entries waiting, they stay locked there | R-11's warning, plus nothing is lost. |
-| 11 | Sent entries stay on the tablet as the case history until 24 hours after handover | R-5's 24-hour purge, applied to cases as well as to the summary cache. |
-| 12 | `BreakglassAuditApi.recordOfflineRead` takes the ingest transaction | The audit record of a summary read offline is stored exactly when its entry is acknowledged. |
+| 11 | Sent entries stay on the tablet as the case history until 24 hours after handover | R-5's 24-hour purge, applied to cases. A patient summary is not part of the history: it is wiped at handover (ADR-005). |
+| 12 | `BreakglassAuditApi.recordOfflineRead` and `caseHandedOver` take the ingest transaction | The audit record of a summary read offline, and the wipe of a handed-over case's summary, are stored exactly when their entry is acknowledged. |
 | 13 | `POST /reservations` takes an optional `location` | Gives the hospital an arrival time and the crew a next-best hospital on 409; without it the engine uses the case's last `POST /destinations`. |
 | 14 | `TravelTimePort` has a `cacheOnly` option | Arrival times and the 409 next-best never wait for the maps provider (Dynamic view 2: "cached travel times"). |
 | 15 | Reservation defines `DestinationAdvisor`; Ranking registers itself with `ReservationApi.useAdvisor` | The 409 answer needs Ranking, but Ranking already uses Reservation: this keeps the modules free of a cycle. |

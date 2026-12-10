@@ -12,8 +12,9 @@ import { type EntrySource, IngestRepository } from './ingest.repository.js';
  * order (US-02, ASR-2, QAS-1, ADR-003).
  *
  * One batch is one transaction: the entries, the new ack_seq, the audit records of
- * summaries read offline and the live events are all kept, or none of them. So if
- * anything fails, the tablet simply sends the same batch again.
+ * summaries read offline, the wipe of a handed-over case's patient summary and the
+ * live events are all kept, or none of them. So if anything fails, the tablet simply
+ * sends the same batch again.
  */
 @Injectable()
 export class IngestService {
@@ -95,6 +96,8 @@ export class IngestService {
         break;
       case 'handover':
         await this.repository.setHandover(tx, entry.incident_id, entry.recorded_at, entry.payload.hospital_id ?? null);
+        // The patient summary is kept only while the case is open: wipe it now (ADR-005).
+        await this.audit.caseHandedOver(tx, entry.incident_id);
         break;
     }
     return true;
