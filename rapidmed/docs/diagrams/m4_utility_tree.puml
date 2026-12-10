@@ -1,0 +1,76 @@
+@startmindmap m4_utility_tree
+' RapidMed: utility tree of the final architecture, with prioritized scenarios and their Milestone 3 evidence
+' CSE4203 Principles of Software Architecture, Milestone 4, Section 1.1, Figure 1.
+' Render:  java -jar plantuml.jar -tpng m4_utility_tree.puml
+' Each leaf: [rank] (importance to the mission, difficulty for the architecture): H high, M medium, L low.
+
+skinparam dpi 200
+<style>
+mindmapDiagram {
+  title { FontName "Liberation Sans"; FontSize 20; FontStyle bold; Margin 4 }
+  node {
+    FontName "Liberation Sans"
+    FontSize 15
+    Padding 7
+    Margin 6
+    RoundCorner 10
+    BackgroundColor #FFFFFF
+    LineColor #8C8C8C
+    LineThickness 1.2
+    MaximumWidth 430
+  }
+  :depth(0) { BackgroundColor #1F4E79; FontColor #FFFFFF; FontStyle bold; FontSize 17 }
+  :depth(1) { BackgroundColor #E7EEF6; LineColor #1F4E79; FontStyle bold }
+  :depth(2) { BackgroundColor #F4F4F1 }
+  .met { BackgroundColor #E2EFDA; LineColor #548235 }
+  .short { BackgroundColor #FCE4D6; LineColor #C55A11; LineThickness 1.8 }
+  .none { BackgroundColor #F2F2F2; LineColor #A6A6A6; FontColor #595959 }
+  arrow { LineColor #8C8C8C; LineThickness 1.2 }
+  legend { FontName "Liberation Sans"; FontSize 14; BackgroundColor #FFFFFF; LineColor #8C8C8C }
+}
+</style>
+
+title Utility tree of the final RapidMed architecture (top scenarios, in bold, ranked 1 to 7)
+
+* Utility
+** Consistency (safety)
+*** Bed reservation
+**** **[1] (H, H) QAS-4:** two crews, one last bed: 0 double and 0 extra holds in 1,000 runs. M3: met <<met>>
+** Availability
+*** Offline data entry
+**** **[2] (H, H) QAS-1:** 20 outages, 500 entries, 5 closures: 0 lost, all stored within 30 s of the signal. M3: met <<met>>
+*** Maps provider failure
+**** **[4] (H, H) QAS-2:** maps down: every ranking within 3 s, marked estimated; live within 60 s of recovery. M3: met <<met>>
+**** **[7] (H, M) QAS-10 (new):** the provider's quota runs out at peak: rankings stay within 3 s and live times return when quota does. M3: 100 a day lasted ~12 rankings <<short>>
+*** Override delivery
+**** [8] (H, H) QAS-9: overrides shown delivered within 10 s, or "not delivered". M3: not built <<none>>
+** Security
+*** Emergency access
+**** **[3] (H, H) QAS-5:** break-glass within 3 s; every read audited first; no record editable. M3: met <<met>>
+** Performance
+*** Peak load
+**** **[5] (H, H) QAS-3:** 200 rankings in 60 s: 95% within 3 s, 99% within 5 s. M3: met (p95 311 ms) <<met>>
+** Interoperability
+*** Sanad's rate limit
+**** **[6] (M, H) QAS-6:** never above 60 calls a minute; first 60 within 3 s, the rest within 60 s. M3: met but one call 0.08 s late <<short>>
+*** Engine restart
+**** [9] (M, H) QAS-11 (new): after a restart, still never above 60 Sanad calls a minute. M3: not tested (R-10) <<none>>
+** Usability
+*** Vital-signs entry
+**** [10] (H, L) QAS-7: 8 of 10 new users record a full set within 60 s. M3: not run <<none>>
+** Modifiability
+*** Routing provider
+**** [11] (M, M) QAS-8: new provider by changing the adapter only, within 2 person-days. M3: scope met <<met>>
+*** Patient history service
+**** [12] (M, M) Evolution: run Sanad access and the audit as their own service (Section 2) <<none>>
+
+legend bottom left
+  <b>How to read this tree</b>
+  Each leaf is a scenario: [priority rank] (importance to the mission, difficulty for the architecture), H high, M medium, L low.
+  Bold leaves are the top scenarios analysed in Section 1.2.
+  <back:#E2EFDA>  green  </back>  the response measure was met in Milestone 3
+  <back:#FCE4D6>  orange  </back>  met only in part, or shown short by a measurement
+  <back:#F2F2F2>  grey  </back>  not built or not measured yet
+endlegend
+
+@endmindmap

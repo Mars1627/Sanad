@@ -1,0 +1,83 @@
+@startuml m3_code_map
+' RapidMed: where each element of the SAD's component view (Table 7) lives in the code, and which
+' imports exist between them (counted from the import lines on main, 10 Dec 2026).
+' CSE4203 Principles of Software Architecture, Milestone 3, Section 3.1, Figure 8.
+' Render:  java -jar plantuml.jar -tpng m3_code_map.puml
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 15
+skinparam dpi 200
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam ArrowFontSize 13
+skinparam rectangle {
+  BackgroundColor #E7EEF6
+  BorderColor #1F4E79
+  FontSize 15
+}
+skinparam package {
+  BorderColor #8C8C8C
+  FontColor #222222
+  FontSize 15
+  BackgroundColor #FFFFFF
+}
+skinparam nodesep 40
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam ranksep 55
+
+title Code map: each SAD component is one folder, and modules meet only at index.ts
+
+rectangle "<b>apps/paramedic-app/</b>\nParamedic app (PWA)\n31 files" as pwa #FFFFFF
+rectangle "<b>apps/portal/</b>\nHospital portal\n14 files" as portal #FFFFFF
+rectangle "<b>packages/contracts/</b>\nshared request and\nevent shapes (zod)\n13 files" as contracts #FFFFFF
+
+package "apps/engine/src/modules/   (Table 7: one folder per component, each with its own schema)" {
+  rectangle "<b>access/</b>\nAPI and access control\n12 files, schema access" as access
+  rectangle "<b>vitals/</b>\nVitals ingest\n8 files, schema ingest" as vitals
+  rectangle "<b>ranking/</b>\nRanking\n6 files, no tables" as ranking
+  rectangle "<b>reservation/</b>\nReservation\n10 files, schema reservation" as reservation
+  rectangle "<b>notification/</b>\nNotification\n7 files, schema notify" as notification
+  rectangle "<b>breakglass-audit/</b>\nBreak-glass and audit\n8 files, schema audit" as audit
+  rectangle "<b>fleet/</b>\nFleet tracking (stub)\n3 files, schema fleet" as fleet #F2F2F2;line.dashed
+}
+
+package "apps/engine/src/adapters/   (behind ports, ADR-008)" {
+  rectangle "<b>routing/</b>\nRouting adapter\n10 files, schema routing" as routing
+  rectangle "<b>sanad-client/</b>\nSanad FHIR client\n10 files, schema sanad" as sanad
+  rectangle "<b>fcm/</b>\nFCM adapter (stub)\n4 files" as fcm #F2F2F2;line.dashed
+}
+
+rectangle "<b>apps/engine/src/platform/</b>\nsettings, database and migrations,\none error format, TLS policy: 11 files\n(used by every module and adapter)" as platform #FFFFFF
+
+pwa -[#8C8C8C,dashed]-> access : HTTPS /api/v1
+portal -[#8C8C8C,dashed]-> access : HTTPS /api/v1, SSE /events
+pwa ..> contracts
+portal ..> contracts
+
+vitals -[#1F4E79,bold]-> reservation : <color:#1F4E79><b>whoIsComing</b></color>
+vitals -[#1F4E79,bold]-> audit : <color:#1F4E79><b>caseHandedOver</b></color>
+vitals -[#1F4E79,bold]-> notification : <color:#1F4E79><b>vitals event</b></color>
+ranking -[#1F4E79,bold]-> reservation : <color:#1F4E79><b>free beds</b></color>
+reservation -[#1F4E79,bold]-> notification : <color:#1F4E79><b>outbox event</b></color>
+
+ranking --> routing : TravelTimePort
+audit --> sanad : PatientSummaryPort
+notification --> fcm : PushPort
+
+routing -[hidden]-> platform
+sanad -[hidden]-> platform
+
+legend bottom left
+  <b>How to read this figure</b>
+  Blue box: a folder that holds one element of the SAD's component view (Table 7); the name in it is the SAD's.
+  Grey dashed box: a stub that keeps its place in the structure but does no real work yet (fleet, FCM).
+  White box: an app, the shared package or the platform folder.
+  <color:#1F4E79><b>Bold blue arrow</b></color>: one module imports another, only through that module's index.ts (rule modules-meet-at-index).
+  Grey arrow: a module uses an adapter through the port named on the arrow (rule adapters-through-index).
+  Dashed grey arrow: the apps call the engine over HTTP; they share only packages/contracts with it.
+  Not drawn, to keep the figure readable: every domain module imports access/ (sign-in check) and platform/.
+end legend
+
+@enduml

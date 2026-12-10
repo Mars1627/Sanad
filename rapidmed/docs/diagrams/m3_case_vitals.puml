@@ -1,0 +1,59 @@
+@startuml m3_case_vitals
+' RapidMed: one case, part 1: sign-in, vital signs with no signal, the hospital's incoming list
+' (US-01, US-02, US-07). UML sequence diagram.
+' CSE4203 Principles of Software Architecture, Milestone 3, Section 1.2, Figure 2.
+' Render:  java -jar plantuml.jar -tpng m3_case_vitals.puml
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 17
+skinparam dpi 200
+skinparam sequenceMessageAlign left
+skinparam sequence {
+  ArrowColor #555555
+  LifeLineBorderColor #8C8C8C
+  ParticipantBorderColor #3C7FC0
+  ParticipantBackgroundColor #85BBF0
+  BoxBorderColor #8C8C8C
+}
+autonumber
+
+title One case, part 1: sign-in, vital signs with no signal, and the hospital's list
+
+participant "Paramedic app\n(tablet)" as app #438DD5
+box "Engine (one process)" #F2F5F9
+participant "Access\ncontrol" as access
+participant "Vitals\ningest" as vitals
+participant "Notification" as notify
+end box
+database "PostgreSQL" as db #438DD5
+participant "Hospital\nportal" as portal #438DD5
+
+== US-01: a crew member signs in on the shared tablet ==
+app -> access : POST /auth/login
+access --> app : token, valid 12 h
+app -> app : unlock this crew member's own\nkey (wrapped under the password)
+== US-02: vital signs with no signal ==
+app -[#1F4E79]> app : <color:#1F4E79><b>seal (AES-256-GCM), number,</b></color>\n<color:#1F4E79><b>store, and only then show "Saved"</b></color>
+... the signal comes back (the app retries at least every 15 s) ...
+app -> vitals : POST /entries: oldest first, up to 100
+vitals -[#1F4E79]> db : <color:#1F4E79><b>new entries + incident.changed,</b></color>\n<color:#1F4E79><b>in one transaction</b></color>
+vitals --> app : ack_seq; a resend stores nothing new
+== US-07: the hospital sees who is coming ==
+notify -> db : read the outbox (every 500 ms)
+notify -> portal : SSE incident.changed (an ID only)
+portal -> vitals : GET /hospitals/{id}/incoming
+vitals --> portal : triage, newest vitals, arrival time
+
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 16
+legend bottom left
+<b>Legend</b>
+<#FFFFFF,#BFBFBF>|<#438DD5><color:#FFFFFF><b> Container </b></color>| The paramedic app, the portal and the database |
+|<#85BBF0><b> Component </b>| A module of the engine; the shaded box is its one process |
+|<color:#1F4E79><b> bold blue arrow </b></color>| The step the tactic rests on (blue arrow, bold blue text) |
+|<b> → and - - → </b>| Call and reply, numbered in time order |
+|<b> == band == </b>| The use case the steps below it carry out |
+endlegend
+@enduml

@@ -1,0 +1,84 @@
+@startuml m4_risk_themes
+' RapidMed: from architectural decisions to sensitivity and trade-off points, risk themes and the drivers at stake
+' CSE4203 Principles of Software Architecture, Milestone 4, Section 1.4, Figure 2.
+' Render:  java -jar plantuml.jar -tpng m4_risk_themes.puml
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 15
+skinparam dpi 200
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #8C8C8C
+  FontSize 15
+}
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam nodesep 18
+skinparam ranksep 70
+left to right direction
+
+title From decisions to risk themes: what the evaluation found
+
+rectangle "**Decisions**" as D #F4F4F1 {
+  rectangle "ADR-001: one engine process\nholds every module" as d1
+  rectangle "ADR-010: one Google call\nper hospital (up to 8)" as d2
+  rectangle "ADR-011: limiter in memory,\n60.25 s window, 57 + 3 slots" as d3
+  rectangle "ADR-012: audit first, fail\nclosed, one lock for writers" as d4
+  rectangle "ADR-007: wake-ups and the\ncommand inbox (not built)" as d5
+}
+
+rectangle "**Sensitivity (S) and trade-off (T) points**" as P #F4F4F1 {
+  rectangle "S1: live share of rankings\nvs. calls per ranking and the\nprovider's quota" as s1 #E7EEF6
+  rectangle "T1: Sanad safety margin\nvs. wait of the last queued call" as t1 #E7EEF6
+  rectangle "T2: security (no unaudited read)\nvs. availability of summaries" as t2 #E7EEF6
+  rectangle "T3: speed and one transaction\nvs. one crash stops everything" as t3 #E7EEF6
+  rectangle "S2: audit write time\nvs. the one lock's queue" as s2 #E7EEF6
+}
+
+rectangle "**Risk themes**" as R #F4F4F1 {
+  rectangle "<b>RT-1 Outside limits we do not control</b>\nR-13 Google quota, R-10 limiter\nrestart, R-4 Sanad latency" as rt1 #FCE4D6;line:C55A11
+  rectangle "<b>RT-2 One process on one machine</b>\nR-1 blast radius, R-7 hung process,\nR-2 a day of data in one backup" as rt2 #FCE4D6;line:C55A11
+  rectangle "<b>RT-3 Safety paths not built yet</b>\nUS-11 overrides (QAS-9),\nepisode cache (R-3)" as rt3 #FCE4D6;line:C55A11
+}
+
+rectangle "**Drivers at stake**" as B #F4F4F1 {
+  rectangle "ASR-4: a destination\nwithin 3 s, always" as a4 #1F4E79;text:FFFFFF
+  rectangle "ASR-5: never above\nSanad's limit" as a5 #1F4E79;text:FFFFFF
+  rectangle "ASR-3: break-glass\nwithin 3 s, audited" as a3 #1F4E79;text:FFFFFF
+  rectangle "ASR-6: overrides reach\nthe crew or show\n“not delivered”" as a6 #1F4E79;text:FFFFFF
+}
+
+d2 --> s1
+d3 --> t1
+d4 --> t2
+d4 --> s2
+d1 --> t3
+d5 --> rt3
+
+s1 -[#C55A11,bold]-> rt1
+t1 -[#C55A11,bold]-> rt1
+t3 -[#C55A11,bold]-> rt2
+t2 -[#C55A11,bold]-> rt2
+s2 --> rt2
+
+rt1 --> a4
+rt1 --> a5
+rt2 --> a3
+rt2 --> a4
+rt3 --> a6
+rt3 --> a3
+
+legend bottom left
+  <b>How to read this figure</b>
+  Read left to right: a decision creates a sensitivity or trade-off point; points that can go wrong group into a risk theme;
+  a risk theme threatens the architecturally significant requirements (ASRs) on the right.
+  <back:#E7EEF6>  blue box  </back>  a sensitivity point (S, Table 3) or a trade-off point (T, Table 4)
+  <back:#FCE4D6>  orange box  </back>  a risk theme, with the risks it gathers (Table 5, or the SAD for R-1, R-2, R-4)
+  <back:#1F4E79><color:#FFFFFF>  dark box  </color></back>  a business driver: an ASR from the SAD
+  <color:#C55A11><b>bold orange arrow</b></color>: the links behind the two themes we would act on first
+endlegend
+
+@enduml

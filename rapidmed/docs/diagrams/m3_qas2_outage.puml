@@ -1,0 +1,59 @@
+@startuml m3_qas2_outage
+' RapidMed: the QAS-2 fault-injection run as measured on 10 Dec 2026 (UML timing diagram)
+' CSE4203 Principles of Software Architecture, Milestone 3, Section 2.3, Figure 7.
+' Render:  java -jar plantuml.jar -tpng m3_qas2_outage.puml
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 19
+skinparam dpi 200
+
+title QAS-2 fault injection: the maps service stops answering, then comes back
+
+concise "Fake maps service" as maps
+concise "Circuit breaker" as breaker
+concise "Each ranking" as rank
+robust "Calls to the maps service" as calls
+
+scale 1 as 150 pixels
+
+@0
+maps is "answering"
+breaker is "closed"
+rank is "live"
+calls is "per ranking"
+
+@1
+maps is "no answer"
+rank is "1.5 s, estimated"
+
+@2
+breaker is "open"
+rank is "estimated, ≤ 6 ms"
+calls is "probes only"
+
+@4
+maps is "answering"
+
+@5
+breaker is "closed"
+rank is "live"
+calls is "per ranking"
+
+@6
+
+highlight 1 to 4 #FFF2CC : outage
+breaker@1 <-> @2 : 3 time-outs in a row
+rank@4 <-> @5 : live again: 3,025 ms
+
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 17
+legend bottom left
+<b><size:15>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<b> concise line </b>| The state of each element over time, left to right (steps, not to scale) |
+|<b> robust line </b>| Whether rankings call the maps service, or only the breaker's probe does |
+|<#FFF2CC><b> shaded span </b>| The injected outage: 61 rankings arrived in it, and all were answered "estimated" |
+|<b> ↔ label </b>| A measured or counted interval |
+endlegend
+@enduml

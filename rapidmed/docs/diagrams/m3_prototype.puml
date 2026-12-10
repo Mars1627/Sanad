@@ -1,0 +1,72 @@
+@startuml m3_prototype
+' RapidMed: the prototype as it runs (C4 container diagram)
+' CSE4203 Principles of Software Architecture, Milestone 3, Section 1.1, Figure 1.
+' Render:  java -jar plantuml.jar -tpng m3_prototype.puml
+
+!$DEFAULT_WRAP_WIDTH = 200
+!$REL_DESCR_MAX_CHAR_WIDTH = 24
+!$REL_TECHN_MAX_CHAR_WIDTH = 26
+!$ARROW_FONT_SIZE = 14
+!$TECHN_FONT_SIZE = 13
+
+!include <C4/C4_Container>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 15
+skinparam titleFontSize 20
+skinparam dpi 200
+HIDE_STEREOTYPE()
+LAYOUT_TOP_DOWN()
+
+AddElementTag("key", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF", $borderThickness="3")
+AddElementTag("fake", $bgColor="#F2F2F2", $fontColor="#333333", $borderColor="#7F7F7F", $borderStyle=DashedLine())
+AddElementTag("stub", $bgColor="#FFFFFF", $fontColor="#7F7F7F", $borderColor="#BFBFBF", $borderStyle=DashedLine())
+AddRelTag("key", $textColor="#1F4E79", $lineColor="#1F4E79", $lineThickness="3")
+
+title The Milestone 3 prototype as it runs: docker compose up --build (or RapidMed.exe)
+
+Person(paramedic, "Field paramedic", "On the ambulance tablet")
+Person(staff, "Coordinator or supervisor", "At the hospital or at dispatch")
+
+System_Boundary(rm, "RapidMed: one Docker Compose project on one machine") {
+  Container(app, "Paramedic app", "React PWA, IndexedDB, Web Crypto", "Records vital signs with or without a signal, sealed per crew member; finds hospitals; holds a bed; shows a Sanad summary")
+  Container(portal, "Hospital portal", "React single-page app", "Incoming patients, beds, break-glass review; live over SSE")
+  Container(web, "web (Caddy)", "Caddy 2, ports 8080 and 8081", "Serves both apps; passes /api and /events to the engine")
+  Container(engine, "Dispatch and routing engine", "NestJS 12 on Node.js 24", "One process: 7 modules and 3 adapters; restarted whenever it exits", $tags="key")
+  ContainerDb(db, "db", "PostgreSQL 17", "One schema per module; the audit table is append-only")
+  Container(fsanad, "fake-sanad", "Node.js 24", "Sanad's FHIR R4 API: 8 made-up patients, ML-DSA-65 sign-in, 60 calls a minute, outage switches", $tags="fake")
+  Container(fmaps, "fake-maps", "Node.js 24", "Google Routes API stand-in with outage switches; used when no key is set", $tags="fake")
+}
+System_Ext(google, "Google Routes API", "Driving times with live traffic; gets coordinates only")
+System_Ext(fcm, "Firebase Cloud Messaging", "Not used yet: the FCM adapter is a stub (US-11)", $tags="stub")
+
+Rel(paramedic, app, "Uses", "browser on the tablet")
+Rel(staff, portal, "Uses", "browser")
+Rel(app, web, "Entries, beds, summaries", "HTTP(S), JSON")
+Rel(portal, web, "Beds, incoming list, audit", "HTTP(S), JSON; SSE")
+Rel(web, engine, "/api and /events", "HTTP", $tags="key")
+Rel(engine, db, "Reads and writes", "SQL", $tags="key")
+Rel_R(engine, fsanad, "Summaries", "FHIR R4 batch; private_key_jwt (ML-DSA-65)")
+Rel_L(engine, fmaps, "Travel times", "route matrix")
+Rel(engine, google, "Travel times (key set)", "computeRoutes, TLS 1.3 hybrid")
+Rel(engine, fcm, "Wake-ups (later)", "stub")
+
+Lay_R(paramedic, staff)
+Lay_R(app, portal)
+
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 14
+
+legend bottom left
+<b><size:15>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#08427B><color:#FFFFFF><b> Person </b></color>| A user role |
+|<#438DD5><color:#FFFFFF><b> Container </b></color>| A part of RapidMed that runs on its own; a cylinder is the database |
+|<#1F4E79><color:#FFFFFF><b> Key container </b></color>| The engine: every use case passes through it |
+|<#F2F2F2><b> fake (dashed) </b>| Stand-in for an outside system, with switches for the tests |
+|<#999999><color:#FFFFFF><b> External system </b></color>| Outside RapidMed; dashed and white: not used yet |
+|<color:#1F4E79><b> thick blue arrow </b></color>| The path every request takes |
+|<b> → </b>| Relationship, from the element that starts it: purpose [protocol] |
+endlegend
+@enduml

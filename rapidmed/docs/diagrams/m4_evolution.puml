@@ -1,0 +1,61 @@
+@startuml m4_evolution
+' RapidMed: the evolution scenario, patient history as its own service (C4 container diagram after the change)
+' CSE4203 Principles of Software Architecture, Milestone 4, Section 2, Figure 3.
+' Render:  java -jar plantuml.jar -tpng m4_evolution.puml
+
+!$DEFAULT_WRAP_WIDTH = 200
+!$REL_DESCR_MAX_CHAR_WIDTH = 26
+!$REL_TECHN_MAX_CHAR_WIDTH = 28
+!$ARROW_FONT_SIZE = 14
+!$TECHN_FONT_SIZE = 13
+
+!include <C4/C4_Container>
+
+skinparam defaultFontName "Liberation Sans"
+skinparam defaultFontSize 15
+skinparam titleFontSize 20
+skinparam dpi 200
+HIDE_STEREOTYPE()
+LAYOUT_TOP_DOWN()
+
+AddElementTag("new", $bgColor="#1F4E79", $borderColor="#0B2E59", $fontColor="#FFFFFF", $borderThickness="3")
+AddElementTag("changed", $bgColor="#438DD5", $borderColor="#1F4E79", $fontColor="#FFFFFF", $borderThickness="3")
+AddElementTag("same", $bgColor="#E7EEF6", $fontColor="#333333", $borderColor="#8C8C8C")
+AddRelTag("new", $textColor="#1F4E79", $lineColor="#1F4E79", $lineThickness="3")
+
+title Evolution scenario: patient history runs as its own service
+
+System_Boundary(rm, "RapidMed after the change") {
+  Container(clients, "Paramedic app and portal", "React", "Unchanged: same endpoints, same screens", $tags="same")
+  Container(web, "web (Caddy)", "Caddy 2", "Unchanged: passes /api and /events to the engine", $tags="same")
+  Container(engine, "Dispatch and routing engine", "NestJS 12", "Six modules; the breakglass-audit module and the Sanad client leave. New adapter history-client behind the same BreakglassAuditApi port; vitals writes offline reads and handovers as outbox events", $tags="changed")
+  ContainerDb(db, "Engine database", "PostgreSQL 17", "Schemas access, ingest, reservation, fleet, notify, routing", $tags="changed")
+  Container(phs, "Patient history service", "NestJS 12, one instance", "breakglass-audit module and Sanad client moved unchanged: reason check, audit first, hash chain, limiter 57 + 3, ML-DSA-65 sign-in, its own key", $tags="new")
+  ContainerDb(hdb, "History database", "PostgreSQL 17", "Schemas audit and sanad, moved with the hash chain intact; only this service can write them", $tags="new")
+}
+System_Ext(sanad, "Sanad PHDMS", "FHIR R4 API; 60 calls a minute")
+
+Rel_R(clients, web, "Same requests", "HTTPS")
+Rel_D(web, engine, "/api and /events", "HTTP")
+Rel_D(engine, db, "Reads and writes", "SQL")
+Rel_R(engine, phs, "Summary with user and reason; audit queries", "HTTPS, mutual TLS 1.3 with hybrid ML-KEM", $tags="new")
+Rel_R(engine, phs, "Offline reads, handovers (outbox events, at least once)", "HTTPS, idempotent", $tags="new")
+Rel_D(phs, hdb, "Audit first, then summary", "SQL", $tags="new")
+Rel_D(phs, sanad, "FHIR R4 batch", "private_key_jwt (ML-DSA-65), TLS 1.3 hybrid")
+Lay_R(db, hdb)
+
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #8C8C8C
+skinparam LegendFontColor #222222
+skinparam LegendFontSize 14
+
+legend bottom left
+<b><size:15>Legend</size></b>
+<#FFFFFF,#BFBFBF>|<#1F4E79><color:#FFFFFF><b> New container </b></color>| Added by the change |
+|<#438DD5><color:#FFFFFF><b> Changed container </b></color>| Loses or gains code, data or a connection |
+|<#E7EEF6><b> Unchanged </b>| Not touched by the change |
+|<#999999><color:#FFFFFF><b> External system </b></color>| Outside RapidMed |
+|<color:#1F4E79><b> thick blue arrow </b></color>| A connection the change adds |
+|<b> → </b>| Relationship, from the element that starts it: purpose [protocol] |
+endlegend
+@enduml
