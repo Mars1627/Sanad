@@ -87,7 +87,10 @@ export class SanadClientAdapter implements PatientSummaryPort, OnModuleDestroy {
       'X-Access-Basis': request.access === 'break_glass' ? 'break-glass' : 'consent',
     };
     if (request.reason) {
-      headers['X-Access-Reason'] = request.reason;
+      // A header value can only hold Latin-1 bytes, so the reason travels percent-encoded
+      // (UTF-8). A reason typed in Arabic, or one of the app's presets with a dash, gets there
+      // whole instead of failing the request after its audit record is already stored.
+      headers['X-Access-Reason'] = encodeURIComponent(request.reason);
     }
 
     try {

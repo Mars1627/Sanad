@@ -195,6 +195,24 @@ describe.skipIf(!hasDatabase || !hasMlDsa)('Break-glass & immutable audit (QAS-5
     expect(verifyChain(rows)).toEqual({ ok: true });
   });
 
+  it('sends a reason with a dash or in Arabic to Sanad whole (percent-encoded header)', async () => {
+    await fetch(`${sanad.url}/admin/log`, { method: 'DELETE' });
+    const reasons = ['Altered mental status — unable to consent', 'المريض فاقد الوعي'];
+    for (const reason of reasons) {
+      const res = await fetch(`${engine.baseUrl}/api/v1/summaries/break-glass`, {
+        method: 'POST',
+        headers: authorized(paramedicToken),
+        body: JSON.stringify({ patient_ref: 'P-1030', incident_id: randomUUID(), reason }),
+      });
+      expect(res.status).toBe(200);
+    }
+    const log = (await (await fetch(`${sanad.url}/admin/log`)).json()) as {
+      entries: Array<{ access_basis: string | null; access_reason: string | null }>;
+    };
+    expect(log.entries.map((e) => e.access_reason)).toEqual(reasons);
+    expect(log.entries.every((e) => e.access_basis === 'break-glass')).toBe(true);
+  });
+
   it('allows supervisor to list a 1-month window in < 1 min and forbids paramedics with 403', async () => {
     const now = Date.now();
     const from = encodeURIComponent(new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString());

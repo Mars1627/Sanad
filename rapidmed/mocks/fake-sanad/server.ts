@@ -84,6 +84,16 @@ function headerOf(req: IncomingMessage, name: string): string | null {
   return null;
 }
 
+/** RapidMed sends X-Access-Reason percent-encoded (UTF-8), so any language fits in a header. */
+function decodeReason(raw: string | null): string | null {
+  if (raw === null) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function recordLog(req: IncomingMessage, pathname: string, status: number): void {
   const ts = Date.now();
   requestLog.push({
@@ -95,7 +105,7 @@ function recordLog(req: IncomingMessage, pathname: string, status: number): void
     acting_user: headerOf(req, 'x-acting-user'),
     purpose_of_use: headerOf(req, 'x-purpose-of-use'),
     access_basis: headerOf(req, 'x-access-basis'),
-    access_reason: headerOf(req, 'x-access-reason'),
+    access_reason: decodeReason(headerOf(req, 'x-access-reason')),
     mode: currentMode,
   });
 }

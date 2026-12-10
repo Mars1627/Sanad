@@ -24,6 +24,8 @@ RFC 9964). There is no shared secret.
 - `X-Acting-User`: ID of the paramedic or user requesting the summary (required → `400` if missing).
 - `X-Purpose-Of-Use`: must be `ETREAT` (`400` otherwise).
 - `X-Access-Basis`: `consent` or `break-glass`. When `break-glass`, `X-Access-Reason` is required (`400` if missing).
+- `X-Access-Reason`: the crew's reason, percent-encoded UTF-8 (a header holds only Latin-1, and
+  reasons may be in Arabic). The request log shows it decoded.
 
 ## FHIR routes & rate limit
 
