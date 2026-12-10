@@ -38,6 +38,7 @@ export function rankHospitals(candidates: HospitalWithBeds[], times: TravelTime[
           travel_time_s: time.travel_time_s,
           estimated: time.estimated,
           capacity_updated_at: candidate.capacity_updated_at,
+          location: candidate.location,
         },
       ];
     })

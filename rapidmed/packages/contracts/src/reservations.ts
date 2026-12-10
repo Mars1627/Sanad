@@ -23,6 +23,8 @@ export const RankedHospital = z.object({
   estimated: z.boolean(),
   /** When the coordinator last updated the beds, so the crew sees its age (US-06). */
   capacity_updated_at: IsoDateTime.nullable(),
+  /** Where the hospital is, so the app can open driving directions in Google Maps. */
+  location: LatLon.optional(),
 });
 export type RankedHospital = z.infer<typeof RankedHospital>;
 

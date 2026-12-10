@@ -60,7 +60,15 @@ describe('rankHospitals', () => {
     const withAge = { ...hospital('a', 0, 0), capacity_updated_at: '2026-12-08T10:00:00.000Z' };
     const ranked = rankHospitals([withAge, hospital('b', 0, 0)], [{ hospital_id: 'a', travel_time_s: 60, estimated: false }]);
     expect(ranked).toEqual([
-      { hospital_id: 'a', name: 'Hospital a', free_beds: 1, travel_time_s: 60, estimated: false, capacity_updated_at: '2026-12-08T10:00:00.000Z' },
+      {
+        hospital_id: 'a',
+        name: 'Hospital a',
+        free_beds: 1,
+        travel_time_s: 60,
+        estimated: false,
+        capacity_updated_at: '2026-12-08T10:00:00.000Z',
+        location: { lat: 0, lon: 0 },
+      },
     ]);
   });
 });
