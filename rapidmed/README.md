@@ -51,6 +51,22 @@ What runs (all from one [`Dockerfile`](Dockerfile) and [`docker-compose.yml`](do
 | `fake-maps` | Stand-in for the Google Routes API, used when no Google key is set ([README](mocks/fake-maps/README.md)) |
 | `fake-sanad` | Stand-in for Sanad's FHIR API and its sign-in ([README](mocks/fake-sanad/README.md)) |
 
+### On Windows without Docker: RapidMed.exe
+
+`RapidMed.exe` runs the same parts on one Windows 10 or 11 PC with nothing to install. Unzip
+`RapidMed-Windows.zip`, double-click `RapidMed.exe`, and it opens both apps in the browser at the
+same addresses as above. The first time, it asks for a Google Maps key (Enter uses the fake
+maps), checks it with Google and keeps it for that Windows user only, in
+`%LOCALAPPDATA%\RapidMed\rapidmed.env`, never in the folder or in git. Data and logs stay in
+the same place. Its own [`README.txt`](windows/README.txt) is the user guide.
+
+Inside, `RapidMed.exe` is Node.js with [`windows/launcher.cjs`](windows/launcher.cjs) built in (a
+single executable application). It starts PostgreSQL 17, fake Sanad, the fake maps (only without
+a key) and the engine, each on `127.0.0.1` only, restarts the engine if it stops (as Compose
+does), and serves both apps in place of Caddy, passing `/api` and `/events` to the engine.
+`pnpm build:windows` makes the zip on Linux or WSL ([`windows/build.sh`](windows/build.sh));
+`TARGET=linux pnpm build:windows` makes the same launcher for Linux, which is how it is tested.
+
 ## Work on the code
 
 You need Node 24 (24.7 or later, for ML-DSA in the sign-in to Sanad) and pnpm 10
@@ -105,6 +121,12 @@ Against the same running stack, `pnpm check:sanad-limit` runs QAS-6: 50 calls to
 no token (all refused), then 90 consent reads through the engine, and checks that Sanad never sees
 more than 60 calls in any 60 s, never answers 429, and that 57 of the first 60 reads take under 3 s
 (it takes about 65 s).
+
+`pnpm check:walkthrough` takes one case through every feature in 13 steps against the running stack
+(or `RapidMed.exe`), with no browser: sign-in, an offline-style case with a resend, the top 3
+hospitals, a bed hold and its retry, the portal's incoming list, consent and break-glass reads,
+the audit log, Sanad partly down and too slow, the maps down (skipped when the engine uses
+Google), and the handover.
 
 ## How the code is laid out
 
@@ -354,3 +376,4 @@ checks the engine against PostgreSQL; `pnpm check:offline-vitals` runs the whole
 | 31 | `X-Access-Reason` is sent percent-encoded (UTF-8) | A header holds only Latin-1, and reasons may be in Arabic. |
 | 32 | `ROUTES_METHOD=routes`: one Google `computeRoutes` call per hospital, sent together | Our Google key has the Routes API but not its route matrix; billing per hospital is the same. |
 | 33 | Ranked hospitals carry their position, and the app links to Google Maps directions | The crew gets directions to the held bed. |
+| 34 | A second way to run it: `RapidMed.exe` on one Windows PC, with its own PostgreSQL, every part on `127.0.0.1` (`HOST`), and the launcher serving the apps in place of Caddy | The deployment view uses Docker Compose; the prototype must also run on a PC without Docker. The Google key is asked for there and kept per Windows user, never shipped. |
