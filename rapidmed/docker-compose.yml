@@ -32,7 +32,10 @@ services:
       DATABASE_URL: postgres://rapidmed:rapidmed@db:5432/rapidmed
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
       SEED_DEMO_ACCOUNTS: "true"
-      ROUTES_BASE_URL: http://fake-maps:4001
+      # Maps: the fake maps service, unless .env points at Google (README, "Real Google maps").
+      ROUTES_BASE_URL: ${ROUTES_BASE_URL:-http://fake-maps:4001}
+      ROUTES_API_KEY: ${ROUTES_API_KEY:-}
+      ROUTES_METHOD: ${ROUTES_METHOD:-matrix}
       SANAD_BASE_URL: http://fake-sanad:4002
       # Sign-in to Sanad (SAD Section 4.4): the engine makes its ML-DSA-65 key at first start and
       # keeps it in the engine-keys volume; the public key goes to sanad-registration, where fake

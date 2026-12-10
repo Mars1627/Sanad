@@ -5,7 +5,9 @@ import { TravelTimes } from './travel-times.js';
 
 /**
  * Routing adapter (owner: Omar, Feature 1): TravelTimePort over the Google Routes
- * route matrix, or the fake maps service in Compose and tests (ROUTES_BASE_URL).
+ * API (ROUTES_BASE_URL https://routes.googleapis.com with ROUTES_API_KEY), or the fake
+ * maps service in tests and when no key is set. ROUTES_METHOD picks the route matrix
+ * or one computeRoutes call per hospital.
  * The tactics are in TravelTimes: 1 km origin cells, 5 and 30 min cache, 1.5 s
  * time-out, circuit breaker with a 30 s probe, quota guard and the straight-line
  * fallback labelled "estimated" (ADR-004, QAS-2, QAS-3).
@@ -18,6 +20,7 @@ export class RoutingAdapter extends TravelTimes implements OnModuleDestroy {
       settings: {
         baseUrl: config.routesBaseUrl,
         apiKey: config.routesApiKey,
+        method: config.routesMethod,
         timeoutMs: config.routesTimeoutMs,
         breakerFailures: config.routesBreakerFailures,
         probeMs: config.routesProbeMs,

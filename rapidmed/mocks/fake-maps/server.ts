@@ -1,5 +1,6 @@
 /**
- * Fake maps service: a stand-in for the Google Routes API route matrix (SAD Table 12, I5).
+ * Fake maps service: a stand-in for the Google Routes API (SAD Table 12, I5): the route
+ * matrix and computeRoutes.
  * Owner: Omar (Feature 1). It answers in Google's shape, and a test or a demo can
  * switch it off or slow it down on purpose (QAS-2) and count the calls it got.
  *
@@ -20,7 +21,7 @@ const SLOW_DELAY_MS = 5000;
 const state = {
   mode: (MODES.includes(process.env.MODE as Mode) ? process.env.MODE : 'up') as Mode,
   delayMs: Number(process.env.DELAY_MS ?? 0),
-  /** Route-matrix calls received, and their elements (origins x destinations). */
+  /** Calls received (route matrix and computeRoutes), and their elements (origins x destinations). */
   requests: 0,
   elements: 0,
 };
@@ -55,6 +56,20 @@ function point(waypoint: unknown): LatLon {
   return { lat: latLng.latitude, lon: latLng.longitude };
 }
 
+/** Road distance and time between two points: straight line x 1.3, at about 40 km/h. */
+function drive(origin: LatLon, destination: LatLon): { metres: number; seconds: number } {
+  const metres = distanceM(origin, destination) * 1.3; // roads are longer than a straight line
+  return { metres: Math.round(metres), seconds: Math.round(metres / 11) }; // about 40 km/h in city traffic
+}
+
+/** Like Google's computeRoutes: one route, or {} when there is none. */
+function computeRoutes(body: { origin?: unknown; destination?: unknown }): unknown {
+  const origin = point({ waypoint: body.origin });
+  const destination = point({ waypoint: body.destination });
+  const { metres, seconds } = drive(origin, destination);
+  return { routes: [{ distanceMeters: metres, duration: `${seconds}s` }] };
+}
+
 /** Like Google: one element per origin and destination; proto3 JSON leaves out zero indexes. */
 function routeMatrix(body: { origins?: unknown[]; destinations?: unknown[] }): unknown[] {
   const origins = (body.origins ?? []).map(point);
@@ -63,14 +78,13 @@ function routeMatrix(body: { origins?: unknown[]; destinations?: unknown[] }): u
   const elements: unknown[] = [];
   origins.forEach((origin, originIndex) => {
     destinations.forEach((destination, destinationIndex) => {
-      const metres = distanceM(origin, destination) * 1.3; // roads are longer than a straight line
-      const seconds = Math.round(metres / 11); // about 40 km/h in city traffic
+      const { metres, seconds } = drive(origin, destination);
       elements.push({
         ...(originIndex ? { originIndex } : {}),
         ...(destinationIndex ? { destinationIndex } : {}),
         status: {},
         condition: 'ROUTE_EXISTS',
-        distanceMeters: Math.round(metres),
+        distanceMeters: metres,
         duration: `${seconds}s`,
       });
     });
@@ -100,18 +114,20 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { mode: state.mode, delay_ms: state.delayMs, requests: state.requests, elements: state.elements });
     }
 
-    if (req.method === 'POST' && req.url === '/distanceMatrix/v2:computeRouteMatrix') {
-      const body = (await readJson(req)) as { origins?: unknown[]; destinations?: unknown[] };
+    const isMatrix = req.url === '/distanceMatrix/v2:computeRouteMatrix';
+    const isRoutes = req.url === '/directions/v2:computeRoutes';
+    if (req.method === 'POST' && (isMatrix || isRoutes)) {
+      const body = (await readJson(req)) as { origins?: unknown[]; destinations?: unknown[]; origin?: unknown; destination?: unknown };
       state.requests += 1;
-      state.elements += (body.origins?.length ?? 0) * (body.destinations?.length ?? 0);
+      state.elements += isMatrix ? (body.origins?.length ?? 0) * (body.destinations?.length ?? 0) : 1;
       if (state.mode === 'down') return send(res, 503, { error: { code: 503, message: 'The service is currently unavailable.', status: 'UNAVAILABLE' } });
       if (!req.headers['x-goog-fieldmask']) {
         return send(res, 400, { error: { code: 400, message: 'FieldMask is a required parameter.', status: 'INVALID_ARGUMENT' } });
       }
-      const elements = routeMatrix(body);
+      const answer = isMatrix ? routeMatrix(body) : computeRoutes(body);
       const delay = state.mode === 'slow' && state.delayMs === 0 ? SLOW_DELAY_MS : state.delayMs;
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-      if (!res.destroyed) send(res, 200, elements);
+      if (!res.destroyed) send(res, 200, answer);
       return;
     }
 
