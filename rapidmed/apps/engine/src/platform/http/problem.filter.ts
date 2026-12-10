@@ -47,6 +47,10 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       this.logger.error(`${request.method} ${request.originalUrl} failed (${requestId})`, (exception as Error)?.stack);
     }
 
+    if (typeof body.retry_after_s === 'number') {
+      response.setHeader('Retry-After', String(Math.max(1, Math.ceil(body.retry_after_s))));
+    }
+
     const code = String(body.code).toLowerCase().replaceAll('_', '-');
     response
       .status(status)

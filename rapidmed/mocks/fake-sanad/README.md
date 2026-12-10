@@ -12,49 +12,64 @@ RFC 9964). There is no shared secret.
 
 - `POST /oauth/token` takes the form fields `grant_type=client_credentials`, `scope`,
   `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and
-  `client_assertion`. It checks that the assertion is signed with ML-DSA-65 by a key registered
-  for the module (found by `kid`), that `iss` and `sub` are the module's client_id, `aud` is
-  this token URL, `exp` is at most five minutes ahead, and that its `jti` was never used
-  before. Then it answers an opaque token for five minutes:
-  `{"access_token": "...", "token_type": "bearer", "expires_in": 300, "scope": "..."}`.
-  Anything else gets 401 `{"error": "invalid_client", "error_description": "<why>"}`.
-- Every `/fhir/...` request except `metadata` and `.well-known/smart-configuration` needs
-  `Authorization: Bearer <token>`; without a valid one it answers 401 with an `OperationOutcome`.
-- `GET /fhir/.well-known/smart-configuration` says where the token URL is and that only
-  `private_key_jwt` with ML-DSA-65 is accepted.
+  `client_assertion`. It verifies the ML-DSA-65 signature against `REGISTERED_KEYS_FILE`
+  and returns an opaque 5-minute Bearer token.
+- Every `/fhir` or `/fhir/...` request (except `metadata` and `.well-known/smart-configuration`)
+  needs `Authorization: Bearer <token>`; without a valid one it answers `401` with an
+  `OperationOutcome`.
+- `GET /fhir/.well-known/smart-configuration` advertises the token URL and `ML-DSA-65` support.
 
-The registered keys are a JWK Set file (`REGISTERED_KEYS_FILE`), as Sanad keeps them on the
-module's record: at most two keys (the current one and, while rotating, the next), each with
-`kty` "AKP", `alg` "ML-DSA-65", `kid` (the RFC 7638 thumbprint) and `pub`. In Compose the
-engine writes its public key there at start, through the `sanad-registration` volume. In the
-engine, `SanadSignIn.bearer()` gets and reuses the token
-([`sanad-sign-in.ts`](../../apps/engine/src/adapters/sanad-client/sanad-sign-in.ts)).
+## Required headers on FHIR data calls
 
-## What is here now
+- `X-Acting-User`: ID of the paramedic or user requesting the summary (required → `400` if missing).
+- `X-Purpose-Of-Use`: must be `ETREAT` (`400` otherwise).
+- `X-Access-Basis`: `consent` or `break-glass`. When `break-glass`, `X-Access-Reason` is required (`400` if missing).
+- `X-Access-Reason`: the crew's reason, percent-encoded UTF-8 (a header holds only Latin-1, and
+  reasons may be in Arabic). The request log shows it decoded.
 
-- `GET /health`
-- `GET /fhir/metadata` (a minimal CapabilityStatement)
-- `GET /fhir/AllergyIntolerance?patient=P-1029` (a search Bundle; needs a token)
+## FHIR routes & rate limit
 
-## What Feature 2 adds (see the work split)
+- `GET /fhir/Patient/{id}` (`404` if unknown)
+- `GET /fhir/AllergyIntolerance?patient={id}` (searchset Bundle)
+- `GET /fhir/Condition?patient={id}` (searchset Bundle)
+- `GET /fhir/MedicationStatement?patient={id}` (searchset Bundle)
+- `POST /fhir` — FHIR `Bundle` (`type: "batch"`) returning `type: "batch-response"`, counted as **1** call against the rate limit.
+- **Rate limit (QAS-6):** max **60** `/fhir` calls in any rolling **60 s** window (configurable via `RATE_LIMIT`). The 61st call receives `429` with `Retry-After` and an `OperationOutcome` (`throttled`).
 
-- `Patient`, `Condition` and `MedicationStatement` reads, the batch call and more made-up patients.
-- The rate limit of 60 requests in any 60 s, answering 429 above it (QAS-6).
-- The summary's lease, as Sanad keeps it: the batch answer names the summary (`X-Summary-Id`)
-  and when its lease ends (`X-Lease-Expires`, 5 minutes ahead); `POST /fhir/$renew` extends the
-  lease or answers 410 (wipe it now), and `POST /fhir/$hand-over` ends it (ADR-005).
-- Switches for slow answers, refusals and being down (R-3), and a request log.
+## Synthetic patients (`patients.ts`)
+
+8 made-up patients (`P-1029` through `P-1036`), including:
+- `P-1029` — Penicillin allergy, Asthma, Salbutamol
+- `P-1030` — Sulfa/Latex allergies, Atrial fibrillation, **Warfarin 5mg**
+- `P-1031` — Known patient with nothing on record
+
+## Admin switches & log (tests and demos)
+
+| Request | What it does |
+| --- | --- |
+| `POST /admin/mode` with `{"mode": "normal"}` | Normal answers |
+| `POST /admin/mode` with `{"mode": "slow", "delay_ms": 3000}` | Delays every `/fhir` answer by `delay_ms` (triggers the engine's 2 s timeout) |
+| `POST /admin/mode` with `{"mode": "refuse"}` | Answers `503` immediately on `/fhir` calls |
+| `POST /admin/mode` with `{"mode": "down"}` | Drops the TCP connection immediately on `/fhir` calls |
+| `POST /admin/mode` with `{"mode": "partial"}` | `MedicationStatement` fails with `500` while allergies & conditions succeed |
+| `GET /admin/log` | Returns the current mode and every `/fhir` request logged (timestamp, path, status, headers) |
+| `DELETE /admin/log` | Clears the request log and resets the rolling rate-limit window |
+
+## Not built yet
+
+Sanad's lease on a kept summary (`X-Summary-Id`, `X-Lease-Expires`, `POST /fhir/$renew`,
+`POST /fhir/$hand-over`, ADR-005). The engine keeps no copy of a summary, so it has no lease to
+renew or end; both come with the encrypted episode cache.
 
 ## Settings
 
 | Variable | What it is | Default |
 | --- | --- | --- |
-| `PORT` | Port to listen on; 0 picks a free one and prints it | `4002` |
-| `CLIENT_ID` | RapidMed's client_id | `rapidmed-engine` |
+| `PORT` | Port to listen on; `0` picks a free one and prints it | `4002` |
+| `CLIENT_ID` | RapidMed's `client_id` | `rapidmed-engine` |
 | `TOKEN_URL` | This token URL as RapidMed sees it (the `aud` it must sign) | `http://localhost:<port>/oauth/token` |
-| `REGISTERED_KEYS_FILE` | RapidMed's registered public keys (JWK Set) | `apps/engine/.keys/sanad-client.jwks.json`, the one `pnpm dev:engine` writes |
-| `TLS_CERT_FILE`, `TLS_KEY_FILE` | If both are set: answer over TLS 1.3 with the hybrid X25519MLKEM768 or SecP256r1MLKEM768 key exchange only, as Sanad does | not set (plain HTTP inside Compose) |
+| `REGISTERED_KEYS_FILE` | RapidMed's registered public keys (JWK Set) | `apps/engine/.keys/sanad-client.jwks.json` |
+| `RATE_LIMIT` | Max `/fhir` calls per 60 s window | `60` |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | Optional TLS 1.3 hybrid ML-KEM server cert/key | not set |
 
-Run it on its own with `pnpm dev:sanad` from the `rapidmed/` folder (or `node server.ts` here),
-next to `pnpm dev:engine`: it then accepts the key the engine made on this computer. It needs
-Node 24.7 or later for ML-DSA, and runs TypeScript files directly.
+Run it on its own with `pnpm dev:sanad` from `rapidmed/` (or `node server.ts` here). Requires Node.js 24.7+.

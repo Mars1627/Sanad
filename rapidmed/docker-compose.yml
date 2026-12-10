@@ -32,7 +32,10 @@ services:
       DATABASE_URL: postgres://rapidmed:rapidmed@db:5432/rapidmed
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
       SEED_DEMO_ACCOUNTS: "true"
-      ROUTES_BASE_URL: http://fake-maps:4001
+      # Maps: the fake maps service, unless .env points at Google (README, "Real Google maps").
+      ROUTES_BASE_URL: ${ROUTES_BASE_URL:-http://fake-maps:4001}
+      ROUTES_API_KEY: ${ROUTES_API_KEY:-}
+      ROUTES_METHOD: ${ROUTES_METHOD:-matrix}
       SANAD_BASE_URL: http://fake-sanad:4002
       # Sign-in to Sanad (SAD Section 4.4): the engine makes its ML-DSA-65 key at first start and
       # keeps it in the engine-keys volume; the public key goes to sanad-registration, where fake
@@ -40,6 +43,8 @@ services:
       SANAD_CLIENT_ID: rapidmed-engine
       SANAD_CLIENT_KEY_FILE: /var/lib/rapidmed/keys/sanad-client-key.json
       SANAD_CLIENT_JWKS_FILE: /var/lib/rapidmed/registration/rapidmed.jwks.json
+      SANAD_RATE_LIMIT: ${SANAD_RATE_LIMIT:-60}
+      SANAD_BREAK_GLASS_SLOTS: ${SANAD_BREAK_GLASS_SLOTS:-3}
     volumes:
       - engine-keys:/var/lib/rapidmed/keys
       - sanad-registration:/var/lib/rapidmed/registration
@@ -93,6 +98,8 @@ services:
     volumes:
       # Only RapidMed's public key; the private key stays in the engine's own volume.
       - sanad-registration:/registered:ro
+    ports:
+      - "127.0.0.1:${SANAD_PORT:-4002}:4002"
 
 volumes:
   db-data:

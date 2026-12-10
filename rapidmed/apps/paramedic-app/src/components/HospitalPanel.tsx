@@ -64,6 +64,7 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
         expires_at: held.expires_at,
         travel_time_s: hospital.travel_time_s,
         estimated: hospital.estimated,
+        ...(hospital.location ? { hospital_location: hospital.location } : {}),
       });
       setOptions(null);
       setNextBest(null);
@@ -109,6 +110,13 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
           {note.estimated ? ' (estimate)' : ''}.
         </p>
         <p className="muted">The hospital sees this patient and every reading you save.</p>
+        {note.hospital_location && (
+          <p>
+            <a href={directionsUrl(note.hospital_location)} target="_blank" rel="noreferrer">
+              Directions in Google Maps
+            </a>
+          </p>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -190,6 +198,12 @@ function HospitalOption(props: { hospital: RankedHospital; busy: boolean; label:
       </button>
     </div>
   );
+}
+
+/** Google Maps driving directions from where the tablet is to the hospital (opens the Maps app on a phone). */
+export function directionsUrl(to: LatLon): string {
+  const destination = `${to.lat},${to.lon}`;
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving`;
 }
 
 function whereAmI(): Promise<LatLon> {

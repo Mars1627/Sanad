@@ -2,7 +2,7 @@ import type { LatLon } from '@rapidmed/contracts';
 import { distanceMetres } from '../../platform/geo.js';
 import { type BreakerState, CircuitBreaker } from './circuit-breaker.js';
 import { type OriginCell, toCell } from './geo-cell.js';
-import { type FetchLike, fetchRouteMatrix } from './routes-api.js';
+import { type FetchLike, fetchTravelSeconds, type RoutesMethod } from './routes-api.js';
 import { TravelTimeCache } from './travel-time-cache.js';
 import type { TravelTime, TravelTimePort, TravelTimeRequest } from './travel-time.port.js';
 
@@ -22,6 +22,8 @@ export interface QuotaGuard {
 export interface RoutingSettings {
   baseUrl: string;
   apiKey: string | null;
+  /** How to ask the provider: one route-matrix call (default) or one computeRoutes call per hospital. */
+  method?: RoutesMethod;
   timeoutMs: number;
   breakerFailures: number;
   probeMs: number;
@@ -47,8 +49,9 @@ type Destination = TravelTimeRequest['destinations'][number];
  *
  * 1. The origin is rounded to its 1 km cell; only the cell's middle is sent.
  * 2. A cached time up to 5 min old is used as is.
- * 3. Otherwise one route-matrix call for the rest, if the breaker is closed and the
- *    quota allows it, with a 1.5 s time-out.
+ * 3. Otherwise one call for the rest (a route matrix, or one computeRoutes request
+ *    per hospital sent together), if the breaker is closed and the quota allows it,
+ *    with a 1.5 s time-out.
  * 4. Whatever is still missing gets a cached time up to 30 min old, else a
  *    straight-line estimate, both labelled "estimated". So an answer always comes.
  * 5. Three failures in a row open the breaker; then a probe every 30 s, and the
@@ -156,7 +159,8 @@ export class TravelTimes implements TravelTimePort {
 
   private call(cell: OriginCell, destinations: Destination[]): Promise<Array<number | null>> {
     this.providerCalls += 1;
-    return fetchRouteMatrix(
+    return fetchTravelSeconds(
+      this.deps.settings.method ?? 'matrix',
       this.fetchFn,
       { baseUrl: this.deps.settings.baseUrl, apiKey: this.deps.settings.apiKey, timeoutMs: this.deps.settings.timeoutMs },
       cell.center,

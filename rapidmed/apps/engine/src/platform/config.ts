@@ -12,10 +12,15 @@ export interface AppConfig {
   seedDemoAccounts: boolean;
   /** How often Notification looks for new outbox events, in milliseconds. */
   outboxPollMs: number;
-  /** Where the fake maps service (or later Google Routes) is. */
+  /** Where the maps provider is: the fake maps service, or https://routes.googleapis.com. */
   routesBaseUrl: string;
   /** Google Maps API key, sent as X-Goog-Api-Key. Empty for the fake maps service. */
   routesApiKey: string | null;
+  /**
+   * How to ask for travel times: "matrix" (one route-matrix call, the default) or "routes"
+   * (one computeRoutes call per hospital, for a Google key without the route matrix).
+   */
+  routesMethod: 'matrix' | 'routes';
   /** Give up on one route-matrix call after this long (ADR-004: 1.5 s). */
   routesTimeoutMs: number;
   /** This many failed calls in a row open the circuit breaker (ADR-004: 3). */
@@ -46,6 +51,10 @@ export interface AppConfig {
   sanadClientJwksFile: string;
   /** Give up on one Sanad request after this long (ADR-005: 2 s). */
   sanadTimeoutMs: number;
+  /** Max FHIR requests sent to Sanad in any rolling 60 s window (ADR-005, QAS-6: 60). */
+  sanadRateLimit: number;
+  /** Out of sanadRateLimit, how many slots are reserved for break-glass requests (ADR-005: 3). */
+  sanadBreakGlassSlots: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -72,6 +81,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     outboxPollMs: toInt(env.OUTBOX_POLL_MS, 500),
     routesBaseUrl: env.ROUTES_BASE_URL ?? 'http://localhost:4001',
     routesApiKey: env.ROUTES_API_KEY || null,
+    routesMethod: env.ROUTES_METHOD === 'routes' ? 'routes' : 'matrix',
     routesTimeoutMs: toInt(env.ROUTES_TIMEOUT_MS, 1500),
     routesBreakerFailures: toInt(env.ROUTES_BREAKER_FAILURES, 3),
     routesProbeMs: toInt(env.ROUTES_PROBE_MS, 30_000),
@@ -87,6 +97,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sanadClientKeyFile: env.SANAD_CLIENT_KEY_FILE ?? '.keys/sanad-client-key.json',
     sanadClientJwksFile: env.SANAD_CLIENT_JWKS_FILE ?? '.keys/sanad-client.jwks.json',
     sanadTimeoutMs: toInt(env.SANAD_TIMEOUT_MS, 2000),
+    sanadRateLimit: toInt(env.SANAD_RATE_LIMIT, 60),
+    sanadBreakGlassSlots: toInt(env.SANAD_BREAK_GLASS_SLOTS, 3),
   };
 }
 

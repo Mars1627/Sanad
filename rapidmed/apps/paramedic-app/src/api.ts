@@ -1,10 +1,13 @@
 import {
   API_PREFIX,
+  type BreakGlassRequest,
+  type ConsentSummaryRequest,
   type CreateReservationRequest,
   type DestinationsRequest,
   DestinationsResponse,
   LoginResponse,
   NoBedProblem,
+  PatientSummary,
   type PostEntriesRequest,
   PostEntriesResponse,
   ProblemDetails,
@@ -87,6 +90,16 @@ export function reserveBed(body: CreateReservationRequest, token: string, idempo
 /** POST /reservations/{id}/release: give the bed back (the crew went elsewhere). */
 export function releaseBed(reservationId: string, token: string): Promise<Reservation> {
   return api(`/reservations/${encodeURIComponent(reservationId)}/release`, { method: 'POST', token, schema: Reservation });
+}
+
+/** POST /summaries/consent: fetch a patient summary with patient consent (Feature 2, US-04). */
+export function consentSummary(body: ConsentSummaryRequest, token: string): Promise<PatientSummary> {
+  return api('/summaries/consent', { method: 'POST', body, token, schema: PatientSummary, timeoutMs: 65_000 });
+}
+
+/** POST /summaries/break-glass: fetch a patient summary without consent; reason required (Feature 2, US-04). */
+export function breakGlassSummary(body: BreakGlassRequest, token: string): Promise<PatientSummary> {
+  return api('/summaries/break-glass', { method: 'POST', body, token, schema: PatientSummary, timeoutMs: 65_000 });
 }
 
 /** The 409 answer when the last bed was taken: it names the next-best hospital, if there is one. */

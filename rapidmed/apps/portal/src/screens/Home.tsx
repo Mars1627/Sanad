@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 import { getHospitals, signOut } from '../api.js';
 import { LiveEventsProvider } from '../hooks/live-context.js';
 import { Beds } from './Beds.js';
+import { BreakGlassReview } from './BreakGlassReview.js';
 import { Incoming } from './Incoming.js';
 
-/** The portal's home: the incoming list, the beds, and the places other features fill in. */
+/** The portal's home: the incoming list, the beds, and the supervisor break-glass review. */
 export function Home({ session, onSignOut }: { session: LoginResponse; onSignOut: (reason?: string) => void }) {
   const { user } = session;
   const [hospitalId, setHospitalId] = useState<string | null>(user.hospital_id);
@@ -48,12 +49,7 @@ export function Home({ session, onSignOut }: { session: LoginResponse; onSignOut
           {hospitalId && <Incoming session={session} hospitalId={hospitalId} onExpired={expired} />}
           {hospitalId && <Beds session={session} hospitalId={hospitalId} onExpired={expired} />}
         </LiveEventsProvider>
-        {user.role === 'supervisor' && (
-          <section className="panel">
-            <h2>Break-glass review</h2>
-            <p className="muted">Every emergency access to a patient's history. Arrives with Feature 2 (Marwan).</p>
-          </section>
-        )}
+        {user.role === 'supervisor' && <BreakGlassReview session={session} onExpired={expired} />}
       </main>
     </div>
   );

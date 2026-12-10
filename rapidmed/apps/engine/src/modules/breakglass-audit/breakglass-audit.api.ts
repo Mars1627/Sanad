@@ -1,6 +1,7 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { PATIENT_SUMMARY_PORT, type PatientSummaryPort } from '../../adapters/sanad-client/index.js';
 import type { Queryable } from '../../platform/db/database.js';
+import { AuditRepository } from './audit.repository.js';
 
 /** A summary the crew opened while offline, reported later through the outbox (R-5). */
 export interface OfflineSummaryRead {
@@ -13,23 +14,39 @@ export interface OfflineSummaryRead {
   ambulance_id: string | null;
 }
 
+const MISSING_OFFLINE_REASON = 'No reason sent by the tablet';
+
 /**
  * What other modules may ask of Break-glass and audit (exported from index.ts). Owner: Marwan.
  */
 @Injectable()
 export class BreakglassAuditApi {
-  private readonly logger = new Logger('BreakglassAudit');
-
-  constructor(@Inject(PATIENT_SUMMARY_PORT) private readonly sanad: PatientSummaryPort) {}
+  constructor(
+    private readonly audit: AuditRepository,
+    @Inject(PATIENT_SUMMARY_PORT) private readonly sanad: PatientSummaryPort,
+  ) {}
 
   /**
-   * Vitals ingest calls this for each `summary_read` outbox entry. Write the audit
-   * record with `tx`, Vitals ingest's transaction, so the record is stored exactly
-   * when the entry is acknowledged to the tablet, never twice and never lost.
-   * STUB: logs it. Feature 2 writes an audit record.
+   * Vitals ingest calls this for each `summary_read` outbox entry. Writes the audit
+   * record inside `tx` (Vitals ingest's transaction) so it commits atomically with
+   * the outbox acknowledgement—never twice and never lost.
    */
-  async recordOfflineRead(_tx: Queryable, read: OfflineSummaryRead): Promise<void> {
-    this.logger.log(`(stub) offline ${read.access} read of a summary for incident ${read.incident_id}`);
+  async recordOfflineRead(tx: Queryable, read: OfflineSummaryRead): Promise<void> {
+    const trimmed = read.reason?.trim() ?? '';
+    const reason =
+      read.access === 'break_glass' ? (trimmed.length > 0 ? trimmed : MISSING_OFFLINE_REASON) : null;
+
+    await this.audit.append(tx, {
+      at: read.read_at,
+      user_id: read.user_id,
+      ambulance_id: read.ambulance_id,
+      incident_id: read.incident_id,
+      patient_ref: read.patient_ref,
+      access: read.access,
+      reason,
+      offline: true,
+      flagged_for_review: read.access === 'break_glass',
+    });
   }
 
   /**

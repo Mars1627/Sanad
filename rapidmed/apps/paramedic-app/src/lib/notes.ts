@@ -10,6 +10,8 @@ export interface CaseNote {
   expires_at: string;
   travel_time_s: number;
   estimated: boolean;
+  /** Where the hospital is, for directions in Google Maps (notes saved before it have none). */
+  hospital_location?: { lat: number; lon: number };
 }
 
 export async function saveNote(db: Db, session: Unlocked, incidentId: string, note: CaseNote): Promise<void> {
