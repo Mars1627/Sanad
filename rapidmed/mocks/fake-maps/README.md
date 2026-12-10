@@ -1,6 +1,6 @@
 # Fake maps service (owner: Omar, Feature 1)
 
-A stand-in for the Google Routes API route matrix, so ranking can be tested without a Google key,
+A stand-in for the Google Routes API (route matrix and computeRoutes), so ranking can be tested without a Google key,
 and the maps can be switched off on purpose (QAS-2). `docker compose up` starts it as `fake-maps`;
 the engine reaches it at `ROUTES_BASE_URL`, and your computer at http://localhost:4001.
 
@@ -25,6 +25,13 @@ It answers one element per origin and destination, like Google, leaving out inde
 ```
 
 Times are the straight-line distance times 1.3 (roads), at about 40 km/h.
+
+`POST /directions/v2:computeRoutes` (one origin, one destination, the same field mask rule) answers
+`{"routes": [{"distanceMeters": 5152, "duration": "468s"}]}`, as Google does. The engine uses it
+with `ROUTES_METHOD=routes`. Both count in `/stats` (a computeRoutes call is one element).
+
+With a Google key in `rapidmed/.env` the engine asks Google instead of this service (see the
+main README, "Real Google maps"); this service then only serves the tests.
 
 ## Switches for tests and demos
 

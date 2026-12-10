@@ -38,6 +38,8 @@ exchange (see the [`Caddyfile`](Caddyfile)).
 
 Stop with `Ctrl+C`. To start again with an empty database, run `docker compose down -v`.
 If a port is already taken on your computer, copy `.env.example` to `.env` and change it there.
+Travel times come from the fake maps service unless `.env` holds a Google key (see
+[Real Google maps](#real-google-maps)).
 
 What runs (all from one [`Dockerfile`](Dockerfile) and [`docker-compose.yml`](docker-compose.yml)):
 
@@ -46,7 +48,7 @@ What runs (all from one [`Dockerfile`](Dockerfile) and [`docker-compose.yml`](do
 | `web` | Caddy: serves both web apps and passes `/api` and `/events` to the engine |
 | `engine` | The dispatch and routing engine (NestJS), one process with every module |
 | `db` | PostgreSQL 17, one schema per module |
-| `fake-maps` | Stand-in for the Google Routes API ([README](mocks/fake-maps/README.md)) |
+| `fake-maps` | Stand-in for the Google Routes API, used when no Google key is set ([README](mocks/fake-maps/README.md)) |
 | `fake-sanad` | Stand-in for Sanad's FHIR API and its sign-in ([README](mocks/fake-sanad/README.md)) |
 
 ## Work on the code
@@ -99,6 +101,11 @@ pnpm exec playwright install chromium  # once
 pnpm check:offline-vitals              # screenshots go to e2e/screenshots/
 ```
 
+Against the same running stack, `pnpm check:sanad-limit` runs QAS-6: 50 calls to fake Sanad with
+no token (all refused), then 90 consent reads through the engine, and checks that Sanad never sees
+more than 60 calls in any 60 s, never answers 429, and that 57 of the first 60 reads take under 3 s
+(it takes about 65 s).
+
 ## How the code is laid out
 
 ```text
@@ -126,10 +133,10 @@ what will replace it.
 | Notification | `modules/notification` | Omar | Working: outbox table, relay and live events; command delivery is a stub | `GET /events`, `POST /ambulances/{id}/commands`, `GET /commands`, `GET /inbox`, `POST /commands/{id}/delivered`, `POST /commands/{id}/ack`, `PUT /devices/{id}/push-registration` |
 | Ranking | `modules/ranking` | Omar | Working (Feature 1): nearest 8, live or estimated travel times, top three | `POST /destinations` |
 | Reservation | `modules/reservation` | Omar | Working (Feature 1): atomic holds with idempotency keys, expiry, coordinator beds | `POST /reservations`, `POST /reservations/{id}/release`, `GET /hospitals`, `GET` and `PUT /hospitals/{id}/capacity` |
-| Break-glass and audit | `modules/breakglass-audit` | Marwan | Stub | `POST /summaries/consent`, `POST /summaries/break-glass`, `GET /audit/records` |
+| Break-glass and audit | `modules/breakglass-audit` | Marwan | Working (Feature 2): reason check, hash-chained append-only audit written first, fail closed, supervisor review | `POST /summaries/consent`, `POST /summaries/break-glass`, `GET /audit/records` |
 | Fleet tracking | `modules/fleet` | After Milestone 3 | Stub | `POST /ambulances/{id}/positions`, `GET /ambulances` |
-| Routing adapter | `adapters/routing` | Omar | Working (Feature 1): route matrix with time-out, breaker, cache, quota and fallback | `TravelTimePort` |
-| Sanad client | `adapters/sanad-client` | Marwan (sign-in: Omar) | Sign-in to Sanad working (ML-DSA-65 client assertion, `SanadSignIn`); summary and its wipe at handover are stubs | `PatientSummaryPort` |
+| Routing adapter | `adapters/routing` | Omar | Working (Feature 1): Google Routes (route matrix or computeRoutes) or the fake, with time-out, breaker, cache, quota and fallback | `TravelTimePort` |
+| Sanad client | `adapters/sanad-client` | Marwan (sign-in: Omar) | Working (Feature 2): one FHIR batch per summary behind the 60/60 s limiter with 3 break-glass slots, 2 s time-out, ML-DSA-65 sign-in; keeps no copy, so the handover wipe has nothing to remove | `PatientSummaryPort` |
 | FCM adapter | `adapters/fcm` | After Milestone 3 (US-11) | Stub: writes to the log | `PushPort` |
 
 All endpoints start with `/api/v1`, except the live event stream `/events`.
@@ -206,6 +213,77 @@ Tests: `apps/engine/test/beds-and-holds.e2e-spec.ts` races two crews and a retry
 runs QAS-3 (200 requests, maps answering in 300 ms) and QAS-2 (outage and recovery) with the fake
 maps service as its own process; unit tests cover the breaker, cache, cells, quota and ranking rules.
 
+### Real Google maps
+
+The engine asks the Google Routes API for travel times with live traffic when `rapidmed/.env`
+(never committed: `.env` is in `.gitignore`) holds:
+
+```bash
+ROUTES_BASE_URL=https://routes.googleapis.com
+ROUTES_API_KEY=<your Google Maps key>
+ROUTES_METHOD=routes
+```
+
+`ROUTES_METHOD=routes` asks Google's `computeRoutes` once per hospital (up to 8, sent together
+under the same 1.5 s time-out), for a key that has the Routes API but not its route matrix, as
+ours does. With the route matrix enabled on the key, `ROUTES_METHOD=matrix` asks once for all 8.
+Either way each hospital is one billed element and counts against the monthly quota, and the
+breaker, cache and straight-line fallback work as above. Keep the key out of git, screenshots and
+documents, and restrict it in the Google Cloud console to the Routes API. The tests keep using
+the fake maps service, because the outage tests have to switch the maps off on purpose.
+
+Once a bed is held, the app's hospital card links to driving directions in Google Maps.
+
+## Feature 2: patient history and break-glass
+
+US-04, US-13, ASR-3, ASR-5, QAS-5, QAS-6, ADR-005, ADR-006. Owner: Marwan.
+
+```text
+ paramedic app                 engine                                                fake Sanad
+ ─────────────                 ──────                                                ──────────
+ Patient consented ──POST /summaries/consent──▶ Break-glass and audit:
+ Break-glass + reason ─POST /summaries/break-glass─▶ reason missing? 400 REASON_MISSING
+                                  audit record committed first (hash chain, append-only);
+                                  cannot write it? 503 AUDIT_UNAVAILABLE, Sanad never asked
+                                  ──▶ Sanad client: limiter (57 consent / 60 break-glass in
+                                      any 60 s), sign-in token ──── POST /fhir (one batch) ──▶
+                ◀──── summary ────  allergies, conditions, medications ◀─ batch-response ─
+ portal (supervisor) ── GET /audit/records ──▶ newest first, break-glass flagged
+```
+
+- **Audit first, or nothing.** Every summary read, consented or not, writes one record in
+  `audit.access_record` in its own transaction before Sanad is asked. If that write fails, the
+  crew gets `503 AUDIT_UNAVAILABLE` and Sanad gets no call (ADR-006). Break-glass records are
+  flagged for the supervisor's review.
+- **Uneditable.** Triggers refuse `UPDATE`, `DELETE` and `TRUNCATE` on the audit table, and each
+  record holds the SHA-256 of itself and the record before it, so an edit made around the
+  triggers breaks the chain (`verifyChain` finds where).
+- **A reason, always.** Break-glass without a reason, or with a blank one, is refused with
+  `400 REASON_MISSING` before anything is stored. The reason reaches Sanad in `X-Access-Reason`,
+  percent-encoded, so a reason in Arabic travels whole.
+- **Within Sanad's limit.** One FHIR batch (Patient, AllergyIntolerance, Condition,
+  MedicationStatement) is one call. Routine reads may use 57 of the 60 calls Sanad allows in
+  any 60 s; break-glass may use all 60 and goes ahead of waiting routine reads. A read waits at
+  most 61 s, then gets `503 SANAD_UNAVAILABLE` with `Retry-After` (QAS-6).
+- **When Sanad is slow or down.** Each call gives up after 2 s; a Sanad answer with one part
+  missing still shows the rest and names the missing part.
+- **Nothing kept.** The app shows the summary only while the case screen is open and stores
+  no copy; the engine keeps none either, so the handover wipe (change 12) has nothing to remove.
+- **Supervisor review.** `supervisor1` sees the access log on the portal, newest first, break-glass
+  only by default.
+
+Try it: in the paramedic app, open a case, save the Sanad patient ID `P-1029` (or `P-1030` to
+`P-1036`, all made up), then tap "Patient consented" or "Break-glass". Fake Sanad's switches
+(`curl -X POST localhost:4002/admin/mode -d '{"mode":"slow"}'`, also `refuse`, `down`, `partial`,
+`normal`) and its request log (`curl localhost:4002/admin/log`) are in its
+[README](mocks/fake-sanad/README.md).
+
+Tests: `apps/engine/test/breakglass.e2e-spec.ts` runs QAS-5 against PostgreSQL (200 break-glass reads
+with every record chained, 50 without a reason all refused with no record, 20 edit and delete
+attempts all refused, fail closed with no Sanad call, offline reads in the same chain, the
+supervisor's month in under a minute); unit tests cover the limiter, the hash chain, the FHIR
+mapping and the order audit-then-Sanad; `pnpm check:sanad-limit` runs QAS-6 on the running stack.
+
 ## Feature 3: offline vital signs and the incoming list
 
 US-02, US-07, ASR-2, QAS-1, ADR-003. Owner: Omar.
@@ -266,3 +344,13 @@ checks the engine against PostgreSQL; `pnpm check:offline-vitals` runs the whole
 | 21 | Ranking order: whole minutes of travel, then more free beds, then exact seconds | Prefers the hospital less likely to be full when two are about as far. |
 | 22 | 25 demo hospitals are added at start (`SEED_DEMO_ACCOUNTS`) | QAS-3 is measured with 25 hospitals. |
 | 23 | The portal opens one live stream per page, shared by its panels | The incoming list and the beds panel would otherwise open two `/events` connections. |
+| 24 | The audit table is append-only through triggers that refuse `UPDATE`, `DELETE` and `TRUNCATE`, with a SHA-256 hash chain (`seq`, `prev_hash`, `hash`) | The SAD names an insert-only database role; the prototype runs as one role, so triggers enforce it and the chain shows an edit made around them. |
+| 25 | Audit writers queue on one advisory lock (`pg_advisory_xact_lock`) | Two reads at once can never take the same `seq` or the same previous hash. |
+| 26 | The engine and the app keep no copy of a summary; every read asks Sanad | No episode cache was built for Milestone 3, so there is no lease to renew; the handover hook (change 12) stays for when the cache comes. |
+| 27 | One FHIR batch per summary (Patient, AllergyIntolerance, Condition, MedicationStatement), counted as one call | Sanad's rate contract counts a batch as one; a missing part is named in `missing`. |
+| 28 | The limiter's window is 60.25 s against Sanad's 60 s, and a waiting read gives up after 61 s with `503 SANAD_UNAVAILABLE` and `Retry-After` | Clock and transit jitter never push a 61st call into Sanad's window; a full queue is 503, not 429 (Section 4). |
+| 29 | The break-glass reason is checked before the request schema | A missing or blank reason always answers `400 REASON_MISSING`, as QAS-5 counts it. |
+| 30 | An offline break-glass read reported without a reason is stored as "No reason sent by the tablet" and flagged | The outbox entry's reason is optional, but the audit table needs one for break-glass. |
+| 31 | `X-Access-Reason` is sent percent-encoded (UTF-8) | A header holds only Latin-1, and reasons may be in Arabic. |
+| 32 | `ROUTES_METHOD=routes`: one Google `computeRoutes` call per hospital, sent together | Our Google key has the Routes API but not its route matrix; billing per hospital is the same. |
+| 33 | Ranked hospitals carry their position, and the app links to Google Maps directions | The crew gets directions to the held bed. |

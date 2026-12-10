@@ -55,6 +55,12 @@ RFC 9964). There is no shared secret.
 | `GET /admin/log` | Returns the current mode and every `/fhir` request logged (timestamp, path, status, headers) |
 | `DELETE /admin/log` | Clears the request log and resets the rolling rate-limit window |
 
+## Not built yet
+
+Sanad's lease on a kept summary (`X-Summary-Id`, `X-Lease-Expires`, `POST /fhir/$renew`,
+`POST /fhir/$hand-over`, ADR-005). The engine keeps no copy of a summary, so it has no lease to
+renew or end; both come with the encrypted episode cache.
+
 ## Settings
 
 | Variable | What it is | Default |

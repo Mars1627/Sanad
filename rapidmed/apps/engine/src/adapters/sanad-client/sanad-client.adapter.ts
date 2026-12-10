@@ -108,10 +108,10 @@ export class SanadClientAdapter implements PatientSummaryPort, OnModuleDestroy {
   /**
    * Break-glass and audit calls this when a case is handed over, with Vitals
    * ingest's transaction (`tx`).
-   * STUB: nothing is kept yet, so nothing to wipe. Feature 2: delete the case's
-   * cached summaries with `tx`, then tell Sanad the lease can end ($hand-over)
-   * without waiting for the answer. If that call fails, only log it: nothing
-   * renews the lease any more, so it ends within 5 minutes anyway.
+   * This client keeps no copy of a summary (every read asks Sanad), so there is
+   * nothing to wipe. With an episode cache, delete the case's cached summaries
+   * here with `tx`, then tell Sanad the lease can end ($hand-over) without
+   * waiting for the answer (ADR-005).
    */
   async handOver(_tx: Queryable, incidentId: string): Promise<void> {
     this.logger.log(`(stub) case ${incidentId} handed over; no summary kept, nothing to wipe`);
