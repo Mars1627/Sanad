@@ -4,10 +4,13 @@ import { APP_CONFIG, type AppConfig } from '../../platform/config.js';
 import { ReservationRepository } from './reservation.repository.js';
 
 /**
- * 25 made-up hospitals around Alexandria (C4: synthetic data, no real names), so
- * ranking has more than 8 to choose from (QAS-3: 25 hospitals). Hospital 1 and 2
- * have coordinator accounts; both are in the top three from the app's demo
- * position downtown.
+ * 50 made-up hospitals (C4: synthetic data, no real names): 25 around Alexandria
+ * (Hospital 1 to 25) and 25 around Cairo (Hospital 26 to 50). The maps provider only
+ * gives driving times; which hospitals there are comes from this list, so a crew in
+ * either city is offered the hospitals near it, and ranking always has more than 8 to
+ * choose from (QAS-3). Hospital 1 and 2 have coordinator accounts and are in the top
+ * three from the demo point downtown Alexandria; Hospital 26 and 27 have them in Cairo,
+ * near Tahrir Square, the Cairo demo point.
  */
 export const DEMO_HOSPITALS: Array<{
   hospital_id: string;
@@ -40,6 +43,34 @@ export const DEMO_HOSPITALS: Array<{
   hospital(23, 31.29, 30.048, 1, 2, 7),
   hospital(24, 31.115, 29.795, 1, 2, 8),
   hospital(25, 31.256, 30.025, 1, 3, 11),
+  // Cairo: Garden City, downtown, Zamalek, Dokki, Mohandessin, Giza, Haram, Maadi, Manial,
+  // Sayeda Zeinab, Abbassia, Shubra, Heliopolis, Nasr City, Ain Shams, Mokattam, New Cairo,
+  // Sheraton, El Marg, Helwan, 6th of October, Sheikh Zayed, Imbaba, Obour, Rehab.
+  hospital(26, 30.0313, 31.2306, 2, 5, 20),
+  hospital(27, 30.0436, 31.2445, 2, 4, 16),
+  hospital(28, 30.0626, 31.2197, 1, 2, 8),
+  hospital(29, 30.0385, 31.2118, 1, 3, 10),
+  hospital(30, 30.0566, 31.2005, 0, 2, 9),
+  hospital(31, 30.0131, 31.2089, 1, 2, 12),
+  hospital(32, 29.9937, 31.1653, 1, 2, 8),
+  hospital(33, 29.9602, 31.2569, 2, 4, 14),
+  hospital(34, 30.0204, 31.2289, 1, 2, 9),
+  hospital(35, 30.0297, 31.2444, 0, 1, 6),
+  hospital(36, 30.0718, 31.2835, 3, 6, 22),
+  hospital(37, 30.087, 31.244, 1, 2, 10),
+  hospital(38, 30.0912, 31.3226, 2, 4, 15),
+  hospital(39, 30.059, 31.34, 2, 3, 12),
+  hospital(40, 30.131, 31.329, 1, 2, 9),
+  hospital(41, 30.017, 31.301, 0, 2, 7),
+  hospital(42, 30.0185, 31.43, 2, 5, 18),
+  hospital(43, 30.104, 31.37, 1, 3, 10),
+  hospital(44, 30.152, 31.337, 1, 1, 6),
+  hospital(45, 29.849, 31.334, 1, 2, 11),
+  hospital(46, 29.97, 30.95, 2, 3, 12),
+  hospital(47, 30.043, 30.982, 1, 3, 10),
+  hospital(48, 30.076, 31.21, 1, 2, 8),
+  hospital(49, 30.227, 31.473, 0, 2, 7),
+  hospital(50, 30.061, 31.492, 1, 2, 9),
 ];
 
 function hospital(n: number, lat: number, lon: number, resuscitation: number, icu: number, general: number) {

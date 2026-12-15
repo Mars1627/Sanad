@@ -178,6 +178,36 @@ describe('TravelTimes (routing adapter tactics, ADR-004)', () => {
     expect(times.every((t) => t.estimated)).toBe(true);
   });
 
+  it('with one computeRoutes call per hospital, a late hospital gets an estimate and the rest stay live', async () => {
+    const logs: string[] = [];
+    const routing = new TravelTimes({
+      settings: { ...SETTINGS, method: 'routes' },
+      quota: { take: async () => true },
+      fetch: async (_url, init) => {
+        const destination = (JSON.parse(String(init.body)) as { destination: { location: { latLng: { latitude: number } } } }).destination;
+        if (destination.location.latLng.latitude === HOSPITALS[2]!.location.lat) {
+          return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason)));
+        }
+        return new Response(JSON.stringify({ routes: [{ duration: '300s' }] }), { status: 200 });
+      },
+      log: (line) => logs.push(line),
+    });
+    const times = await routing.travelTimes({ origin: ORIGIN, destinations: HOSPITALS });
+    expect(times.filter((t) => t.estimated).map((t) => t.hospital_id)).toEqual(['h-03']);
+    expect(times.filter((t) => !t.estimated)).toHaveLength(7);
+    expect(times[2]!.travel_time_s).toBe(straightLineSeconds(ORIGIN, HOSPITALS[2]!.location));
+    expect(routing.breakerState).toBe('closed');
+    expect(logs).toEqual([`The maps provider answered 7 of 8 hospitals in time; 1 got no answer (no answer within ${SETTINGS.timeoutMs} ms) and use estimates`]);
+    routing.stop();
+  });
+
+  it('logs why a whole answer failed before the breaker opens, so an "estimated" list can be explained', async () => {
+    const { ask, provider, logs } = setUp();
+    provider.state.mode = 'down';
+    await ask();
+    expect(logs).toEqual(['The maps provider gave no travel times (fetch failed): these 8 are cached or straight-line estimates']);
+  });
+
   it('stop() cancels the probe', async () => {
     const { ask, provider, routing, tasks } = setUp();
     provider.state.mode = 'down';

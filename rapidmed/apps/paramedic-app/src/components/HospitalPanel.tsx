@@ -3,20 +3,21 @@ import { useState } from 'react';
 import { ApiError, findDestinations, NetworkError, noBedProblem, releaseBed, reserveBed } from '../api.js';
 import { useApp } from '../app-state.js';
 import { clock, minutes } from '../lib/format.js';
+import { accuracyText, DEMO_POINTS, type DemoPoint, whereAmI } from '../lib/location.js';
 import { type CaseNote, deleteNote, saveNote } from '../lib/notes.js';
 import { Confirm } from './Confirm.js';
-
-/** Used when the tablet cannot tell where it is (a demo point downtown in Alexandria). */
-const DEMO_LOCATION: LatLon = { lat: 31.2001, lon: 29.9187 };
 
 const BED_NAMES: Record<BedType, string> = { general: 'General bed', icu: 'ICU bed', resuscitation: 'Resuscitation bay' };
 
 /**
  * Choose a hospital and hold a bed there (Feature 1: US-03, US-05). The engine
- * ranks the three best hospitals with a free bed of the type needed; times are
- * marked "estimated" when the maps service is not answering (QAS-2). Holding is
- * the one step that needs a signal (ADR-002). If another crew took the last bed,
- * the answer names the next-best hospital, and one tap holds a bed there (QAS-4).
+ * ranks the three best hospitals with a free bed of the type needed, from where the
+ * device is; times are marked "estimated" when the maps service gave no live time
+ * (QAS-2). The panel always says where the ranking was made from, and when the device
+ * has no position it says why and lets the crew choose a demo point instead of
+ * putting one in silently. Holding is the one step that needs a signal (ADR-002). If
+ * another crew took the last bed, the answer names the next-best hospital, and one
+ * tap holds a bed there (QAS-4).
  */
 export function HospitalPanel({ incidentId, note }: { incidentId: string; note: CaseNote | undefined }) {
   const app = useApp();
@@ -24,6 +25,9 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
   const [options, setOptions] = useState<RankedHospital[] | null>(null);
   const [estimated, setEstimated] = useState(false);
   const [position, setPosition] = useState<LatLon | null>(null);
+  // Where the shown ranking was made from, and why there is no position when there is none.
+  const [origin, setOrigin] = useState<{ text: string; demo: boolean } | null>(null);
+  const [noPosition, setNoPosition] = useState<string | null>(null);
   const [nextBest, setNextBest] = useState<{ full: string; hospital: RankedHospital | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,17 +39,42 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
     setBusy(true);
     setError(null);
     setNextBest(null);
+    setNoPosition(null);
     try {
-      const location = await whereAmI();
-      const answer = await findDestinations({ incident_id: incidentId, location, bed_type: bedType }, app.session.token);
-      setPosition(location);
-      setOptions(answer.hospitals);
-      setEstimated(answer.estimated);
+      const where = await whereAmI();
+      if (!where.found) {
+        setOptions(null);
+        setNoPosition(where.reason);
+        return;
+      }
+      await rankFrom(where.location, { text: `your location (${accuracyText(where.accuracy_m)})`, demo: false });
     } catch (e) {
       setError(explain(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Only when the crew chooses it: rank from a demo point, and say so with the list. */
+  async function findFromDemoPoint(point: DemoPoint) {
+    setBusy(true);
+    setError(null);
+    setNoPosition(null);
+    try {
+      await rankFrom(point.location, { text: `the demo point at ${point.name}, not from your location`, demo: true });
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rankFrom(location: LatLon, from: { text: string; demo: boolean }) {
+    const answer = await findDestinations({ incident_id: incidentId, location, bed_type: bedType }, app.session.token);
+    setPosition(location);
+    setOrigin(from);
+    setOptions(answer.hospitals);
+    setEstimated(answer.estimated);
   }
 
   async function reserve(hospital: RankedHospital) {
@@ -170,8 +199,27 @@ export function HospitalPanel({ incidentId, note }: { incidentId: string; note: 
           )}
         </div>
       )}
+      {noPosition && (
+        <div className="notice" role="alert">
+          <p>
+            <strong>Your location is not available:</strong> {noPosition}.
+          </p>
+          <p>Press Find hospitals again once that is fixed, or rank from a demo point:</p>
+          <div className="row">
+            {DEMO_POINTS.map((point) => (
+              <button key={point.id} onClick={() => void findFromDemoPoint(point)} disabled={busy || !app.online}>
+                From {point.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {options && origin && <p className={origin.demo ? 'notice' : 'muted'}>Ranked from {origin.text}.</p>}
       {options && estimated && (
-        <p className="notice">The maps service is not answering, so travel times are estimates.</p>
+        <p className="notice">
+          Times marked "estimate" are not live: the maps service was slow or unavailable, or its quota is used up, so they come
+          from an earlier answer or the straight-line distance.
+        </p>
       )}
       {options && options.length === 0 && <p>No hospital has a free {BED_NAMES[bedType].toLowerCase()}.</p>}
       {options?.map((hospital) => (
@@ -204,17 +252,6 @@ function HospitalOption(props: { hospital: RankedHospital; busy: boolean; label:
 export function directionsUrl(to: LatLon): string {
   const destination = `${to.lat},${to.lon}`;
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving`;
-}
-
-function whereAmI(): Promise<LatLon> {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(DEMO_LOCATION);
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve({ lat: position.coords.latitude, lon: position.coords.longitude }),
-      () => resolve(DEMO_LOCATION),
-      { timeout: 5000, maximumAge: 60_000 },
-    );
-  });
 }
 
 function explain(error: unknown): string {

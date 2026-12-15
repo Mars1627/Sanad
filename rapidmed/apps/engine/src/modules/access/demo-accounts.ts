@@ -14,6 +14,9 @@ export const DEMO_ACCOUNTS: Omit<NewUser, 'password_hash'>[] = [
   { username: 'paramedic3', display_name: 'Paramedic Three', role: 'paramedic', hospital_id: null, ambulance_id: 'amb-02' },
   { username: 'coordinator1', display_name: 'Coordinator, Hospital 1', role: 'coordinator', hospital_id: 'h-01', ambulance_id: null },
   { username: 'coordinator2', display_name: 'Coordinator, Hospital 2', role: 'coordinator', hospital_id: 'h-02', ambulance_id: null },
+  // The same two roles in Cairo, near Tahrir Square (the Cairo demo point).
+  { username: 'coordinator3', display_name: 'Coordinator, Hospital 26', role: 'coordinator', hospital_id: 'h-26', ambulance_id: null },
+  { username: 'coordinator4', display_name: 'Coordinator, Hospital 27', role: 'coordinator', hospital_id: 'h-27', ambulance_id: null },
   { username: 'supervisor1', display_name: 'Dispatch Supervisor', role: 'supervisor', hospital_id: null, ambulance_id: null },
 ];
 

@@ -25,6 +25,12 @@ export interface RoutesCallOptions {
   baseUrl: string;
   apiKey: string | null;
   timeoutMs: number;
+  /**
+   * computeRoutes only: told when some hospitals got no answer while others did, with how
+   * many, out of how many, and the first error. Those hospitals get an estimate; the
+   * answers that came are kept.
+   */
+  onMissed?: (missed: number, asked: number, firstError: unknown) => void;
 }
 
 export function routeMatrixBody(origin: LatLon, destinations: LatLon[]): unknown {
@@ -81,7 +87,7 @@ export async function fetchRouteMatrix(
     // Covers reading the body too: a provider that stalls mid-answer also fails in time.
     signal: AbortSignal.timeout(options.timeoutMs),
   });
-  if (!response.ok) throw new Error(`The route matrix answered ${response.status}`);
+  if (!response.ok) throw await failureFrom(response, 'The route matrix');
   return parseRouteMatrix(await response.json(), destinations.length);
 }
 
@@ -110,8 +116,11 @@ export function parseComputeRoutes(body: unknown): number | null {
 
 /**
  * One computeRoutes call per destination, all sent at once under one `timeoutMs`.
- * Like the route matrix it is all or nothing: no answer in time, a non-2xx answer or
- * an unreadable body from any of them throws, and counts as one failure for the breaker.
+ * Each hospital stands on its own: the answers that come in time are kept, and only a
+ * hospital whose call is late, refused or unreadable gets null (then an estimate). So one
+ * slow answer out of 8 no longer turns the whole list into estimates. Only when no call
+ * answers at all (no network, a refused key, the quota spent) does it throw, which counts
+ * as one failure for the breaker.
  */
 export async function fetchRoutesOneByOne(
   fetchFn: FetchLike,
@@ -121,7 +130,7 @@ export async function fetchRoutesOneByOne(
 ): Promise<Array<number | null>> {
   const url = `${options.baseUrl.replace(/\/$/, '')}${COMPUTE_ROUTES_PATH}`;
   const signal = AbortSignal.timeout(options.timeoutMs);
-  return Promise.all(
+  const settled = await Promise.allSettled(
     destinations.map(async (destination) => {
       const response = await fetchFn(url, {
         method: 'POST',
@@ -129,10 +138,24 @@ export async function fetchRoutesOneByOne(
         body: JSON.stringify(computeRoutesBody(origin, destination)),
         signal,
       });
-      if (!response.ok) throw new Error(`computeRoutes answered ${response.status}`);
+      if (!response.ok) throw await failureFrom(response, 'computeRoutes');
       return parseComputeRoutes(await response.json());
     }),
   );
+  const failures = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
+  if (failures.length > 0 && failures.length === settled.length) throw failures[0];
+  if (failures.length > 0) options.onMissed?.(failures.length, settled.length, failures[0]);
+  return settled.map((result) => (result.status === 'fulfilled' ? result.value : null));
+}
+
+/**
+ * A short reason for the logs: "no answer within 1500 ms" instead of the abort message,
+ * and Google's status word after the HTTP status (429 RESOURCE_EXHAUSTED: quota spent).
+ */
+export function describeFailure(error: unknown, timeoutMs: number): string {
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) return `no answer within ${timeoutMs} ms`;
+  const message = error instanceof Error ? error.message : String(error);
+  return / 429\b/.test(message) ? `${message}: Google's quota for this key is used up for now` : message;
 }
 
 /** Asks the provider the way ROUTES_METHOD says. */
@@ -146,6 +169,17 @@ export function fetchTravelSeconds(
   return method === 'routes'
     ? fetchRoutesOneByOne(fetchFn, options, origin, destinations)
     : fetchRouteMatrix(fetchFn, options, origin, destinations);
+}
+
+/** "computeRoutes answered 429 RESOURCE_EXHAUSTED": the HTTP status and, when Google sends one, its status word. */
+async function failureFrom(response: Response, what: string): Promise<Error> {
+  const body = (await response.json().catch(() => null)) as GoogleError | GoogleError[] | null;
+  const status = (Array.isArray(body) ? body[0] : body)?.error?.status;
+  return new Error(`${what} answered ${response.status}${typeof status === 'string' ? ` ${status}` : ''}`);
+}
+
+interface GoogleError {
+  error?: { status?: unknown };
 }
 
 function googleHeaders(fieldMask: string, apiKey: string | null): Record<string, string> {

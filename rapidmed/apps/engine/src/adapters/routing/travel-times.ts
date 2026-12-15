@@ -2,7 +2,7 @@ import type { LatLon } from '@rapidmed/contracts';
 import { distanceMetres } from '../../platform/geo.js';
 import { type BreakerState, CircuitBreaker } from './circuit-breaker.js';
 import { type OriginCell, toCell } from './geo-cell.js';
-import { type FetchLike, fetchTravelSeconds, type RoutesMethod } from './routes-api.js';
+import { describeFailure, type FetchLike, fetchTravelSeconds, type RoutesMethod } from './routes-api.js';
 import { TravelTimeCache } from './travel-time-cache.js';
 import type { TravelTime, TravelTimePort, TravelTimeRequest } from './travel-time.port.js';
 
@@ -51,11 +51,13 @@ type Destination = TravelTimeRequest['destinations'][number];
  * 2. A cached time up to 5 min old is used as is.
  * 3. Otherwise one call for the rest (a route matrix, or one computeRoutes request
  *    per hospital sent together), if the breaker is closed and the quota allows it,
- *    with a 1.5 s time-out.
+ *    with a 1.5 s time-out. With computeRoutes, each hospital that answers in time
+ *    keeps its live time even if another one is late.
  * 4. Whatever is still missing gets a cached time up to 30 min old, else a
  *    straight-line estimate, both labelled "estimated". So an answer always comes.
- * 5. Three failures in a row open the breaker; then a probe every 30 s, and the
- *    first answer closes it.
+ * 5. Three failures in a row (no hospital answered) open the breaker; then a probe
+ *    every 30 s, and the first answer closes it. Every failure is logged with its
+ *    reason, so a list of estimates can always be explained.
  */
 export class TravelTimes implements TravelTimePort {
   readonly breaker: CircuitBreaker;
@@ -145,13 +147,15 @@ export class TravelTimes implements TravelTimePort {
       return answer;
     } catch (error) {
       this.probeTarget = { cell, destination: destinations[0]! };
+      const reason = describeFailure(error, this.deps.settings.timeoutMs);
       if (this.breaker.recordFailure()) {
-        const reason = error instanceof Error ? error.message : String(error);
         this.log(
           `The maps provider failed ${this.deps.settings.breakerFailures} times in a row (last: ${reason}): circuit breaker open, ` +
             `using cached and straight-line estimates; probing every ${Math.round(this.deps.settings.probeMs / 1000)} s`,
         );
         this.scheduleProbe();
+      } else {
+        this.log(`The maps provider gave no travel times (${reason}): these ${destinations.length} are cached or straight-line estimates`);
       }
       return null;
     }
@@ -159,10 +163,20 @@ export class TravelTimes implements TravelTimePort {
 
   private call(cell: OriginCell, destinations: Destination[]): Promise<Array<number | null>> {
     this.providerCalls += 1;
+    const { baseUrl, apiKey, timeoutMs } = this.deps.settings;
     return fetchTravelSeconds(
       this.deps.settings.method ?? 'matrix',
       this.fetchFn,
-      { baseUrl: this.deps.settings.baseUrl, apiKey: this.deps.settings.apiKey, timeoutMs: this.deps.settings.timeoutMs },
+      {
+        baseUrl,
+        apiKey,
+        timeoutMs,
+        onMissed: (missed, asked, firstError) =>
+          this.log(
+            `The maps provider answered ${asked - missed} of ${asked} hospitals in time; ` +
+              `${missed} got no answer (${describeFailure(firstError, timeoutMs)}) and use estimates`,
+          ),
+      },
       cell.center,
       destinations.map((destination) => destination.location),
     );
