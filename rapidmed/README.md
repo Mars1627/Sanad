@@ -21,7 +21,7 @@ The first build takes a few minutes. When the log says `RapidMed engine is liste
 | What | Address | Sign in as |
 | --- | --- | --- |
 | Paramedic app (installable, works offline) | http://localhost:8080 | `paramedic1`, `paramedic2`, `paramedic3` |
-| Hospital portal | http://localhost:8081 | `coordinator1`, `coordinator2`, `supervisor1` |
+| Hospital portal | http://localhost:8081 | `coordinator1` to `coordinator4`, `supervisor1` |
 | Engine health check | http://localhost:8080/api/v1/health | nobody |
 
 Every demo account uses the password `rapidmed-demo`. The data is made up (constraint C4).
@@ -34,9 +34,16 @@ exchange (see the [`Caddyfile`](Caddyfile)).
 | --- | --- | --- |
 | `paramedic1`, `paramedic2` | Paramedic | Ambulance `amb-01` (two crew members on one tablet) |
 | `paramedic3` | Paramedic | Ambulance `amb-02` |
-| `coordinator1` | Hospital coordinator | Hospital 1 (`h-01`) |
-| `coordinator2` | Hospital coordinator | Hospital 2 (`h-02`) |
+| `coordinator1` | Hospital coordinator | Hospital 1 (`h-01`), Alexandria |
+| `coordinator2` | Hospital coordinator | Hospital 2 (`h-02`), Alexandria |
+| `coordinator3` | Hospital coordinator | Hospital 26 (`h-26`), Cairo |
+| `coordinator4` | Hospital coordinator | Hospital 27 (`h-27`), Cairo |
 | `supervisor1` | Dispatch supervisor | Every hospital |
+
+The 50 demo hospitals are made up: Hospital 1 to 25 around Alexandria and Hospital 26 to 50
+around Cairo. Google (or the fake maps) only gives the driving times; the hospitals come from
+this list, so the app offers the ones near where the device is. The four coordinators' hospitals
+are in the top three from each city's middle (downtown Alexandria, Tahrir Square in Cairo).
 
 Stop with `Ctrl+C`. To start again with an empty database, run `docker compose down -v`.
 If a port is already taken on your computer, copy `.env.example` to `.env` and change it there.
@@ -225,7 +232,12 @@ until 3 December).
   crew's 1 km cell and the nearest 8 hospitals. With no answer in 1.5 s it uses a cached time up
   to 30 minutes old, else a straight-line estimate, and marks the list "estimated". Three
   failures in a row open the circuit breaker: requests then skip the provider entirely, and one
-  probe every 30 s closes it again (ADR-004).
+  probe every 30 s closes it again (ADR-004). The engine log names the reason for every
+  estimate (no answer in time, refused, quota used up).
+- **From where the crew is.** The app ranks from the device's own position and shows how
+  precise it is. If the browser gives none (location blocked or off, no answer in 15 s, or a page
+  opened over plain `http://` from another device), the app says why and lets the crew rank from a
+  demo point in Cairo or Alexandria; it never puts one in by itself.
 - **Within the free plan.** The adapter counts route-matrix elements per month in
   `routing.route_quota` and stops calling past 90% of `ROUTES_MONTHLY_ELEMENTS` (C5).
 - **Holds end.** A hold lasts until the expected arrival plus 30 minutes, then the engine releases
@@ -255,7 +267,8 @@ ROUTES_METHOD=routes
 
 `ROUTES_METHOD=routes` asks Google's `computeRoutes` once per hospital (up to 8, sent together
 under the same 1.5 s time-out), for a key that has the Routes API but not its route matrix, as
-ours does. With the route matrix enabled on the key, `ROUTES_METHOD=matrix` asks once for all 8.
+ours does. Each hospital's answer counts on its own: a late or refused one gets an estimate, and
+the others stay live. With the route matrix enabled on the key, `ROUTES_METHOD=matrix` asks once for all 8.
 Either way each hospital is one billed element and counts against the monthly quota, and the
 breaker, cache and straight-line fallback work as above. Keep the key out of git, screenshots and
 documents, and restrict it in the Google Cloud console to the Routes API. The tests keep using
@@ -384,3 +397,6 @@ checks the engine against PostgreSQL; `pnpm check:offline-vitals` runs the whole
 | 32 | `ROUTES_METHOD=routes`: one Google `computeRoutes` call per hospital, sent together | Our Google key has the Routes API but not its route matrix; billing per hospital is the same. |
 | 33 | Ranked hospitals carry their position, and the app links to Google Maps directions | The crew gets directions to the held bed. |
 | 34 | A second way to run it: `RapidMed.exe` on one Windows PC, with its own PostgreSQL, every part on `127.0.0.1` (`HOST`), and the launcher serving the apps in place of Caddy | The deployment view uses Docker Compose; the prototype must also run on a PC without Docker. The Google key is asked for there and kept per Windows user, never shipped. |
+| 35 | 25 more demo hospitals around Cairo (`h-26` to `h-50`), with `coordinator3` and `coordinator4` | The maps provider gives only driving times; with hospitals in Alexandria alone, a crew in Cairo was always offered the same Alexandria hospitals. |
+| 36 | The app shows where a ranking was made from; with no position it says why and the crew chooses a demo point | The app used to put a fixed point in downtown Alexandria in place of a missing position without saying so, so rankings seemed to ignore the crew's location. |
+| 37 | With `computeRoutes`, each hospital's answer is kept on its own; only a call where no hospital answered counts for the breaker, and every failure is logged with its reason | One late answer out of 8 used to turn the whole list into estimates. |

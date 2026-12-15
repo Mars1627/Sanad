@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DEMO_HOSPITALS } from '../src/modules/reservation/demo-hospitals.js';
 import { authorized, hasDatabase, signIn, startTestEngine, type TestEngine } from './support/engine.js';
 import { type FakeMaps, startFakeMaps } from './support/fake-maps.js';
 
@@ -63,7 +64,7 @@ describe.skipIf(!hasDatabase)('Ranking under load and through a maps outage (int
     const times = answers.map((a) => a.ms);
     const live = answers.filter((a) => !a.body.estimated).length;
     console.log(
-      `QAS-3: ${requests} requests in ${spreadMs / 1000} s, 25 hospitals, maps 300 ms: ` +
+      `QAS-3: ${requests} requests in ${spreadMs / 1000} s, ${DEMO_HOSPITALS.length} hospitals, maps 300 ms: ` +
         `p95 ${Math.round(percentile(times, 95))} ms, p99 ${Math.round(percentile(times, 99))} ms, ${live} live, ` +
         `${(await maps.stats()).requests} maps calls`,
     );

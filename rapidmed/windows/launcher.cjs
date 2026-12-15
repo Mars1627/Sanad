@@ -182,7 +182,7 @@ async function main() {
   RapidMed is running.
 
     Paramedic app   ${appUrl}      sign in as paramedic1, paramedic2 or paramedic3
-    Hospital portal ${portalUrl}      sign in as coordinator1, coordinator2 or supervisor1
+    Hospital portal ${portalUrl}      sign in as coordinator1 to coordinator4, or supervisor1
     Password for every demo account: rapidmed-demo
 
     Maps:  ${mapsLine}

@@ -25,7 +25,7 @@ Start
 4. About 30 seconds later (the first start sets up the database) your browser
    opens two tabs:
      Paramedic app    http://localhost:8080   paramedic1, paramedic2 or paramedic3
-     Hospital portal  http://localhost:8081   coordinator1, coordinator2 or supervisor1
+     Hospital portal  http://localhost:8081   coordinator1 to coordinator4, or supervisor1
    The password of every demo account is: rapidmed-demo
 
 Stop

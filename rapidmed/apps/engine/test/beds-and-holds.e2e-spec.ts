@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { DEMO_HOSPITALS } from '../src/modules/reservation/demo-hospitals.js';
 import { authorized, hasDatabase, signIn, startTestEngine, type TestEngine } from './support/engine.js';
 import { openEventStream } from './support/events.js';
 import { type FakeMaps, startFakeMaps } from './support/fake-maps.js';
@@ -10,6 +11,8 @@ import { type FakeMaps, startFakeMaps } from './support/fake-maps.js';
  * (US-09) and the coordinator's beds (US-06).
  */
 const DOWNTOWN = { lat: 31.2001, lon: 29.9187 };
+/** Tahrir Square, the Cairo demo point. */
+const TAHRIR = { lat: 30.0444, lon: 31.2357 };
 const QAS4_RUNS = Number(process.env.QAS4_RUNS ?? 1000);
 
 interface Answer {
@@ -74,6 +77,18 @@ describe.skipIf(!hasDatabase)('Beds, holds and ranking (integration)', () => {
     expect((await maps.stats()).elements).toBeLessThanOrEqual(8);
   });
 
+
+  it('ranks from where the crew is: from Tahrir Square it offers Cairo hospitals, with both Cairo coordinators', async () => {
+    const answer = await rank(tokens.paramedic1!, { incident_id: randomUUID(), location: TAHRIR, bed_type: 'general' });
+    expect(answer.status).toBe(200);
+    const hospitals = answer.body.hospitals as Array<{ hospital_id: string; estimated: boolean }>;
+    expect(hospitals).toHaveLength(3);
+    const cairo = new Set(DEMO_HOSPITALS.slice(25).map((h) => h.hospital_id));
+    expect(hospitals.every((h) => cairo.has(h.hospital_id) && !h.estimated)).toBe(true);
+    expect(hospitals.map((h) => h.hospital_id)).toEqual(expect.arrayContaining(['h-26', 'h-27']));
+    const coordinator3 = await signIn(engine.baseUrl, 'coordinator3');
+    expect((await call('GET', '/hospitals/h-26/incoming', coordinator3.token)).status).toBe(200);
+  });
   it('holds a bed: 201, one more held, and the hospital sees the patient coming with an arrival time (US-05, US-07)', async () => {
     const stream = await openEventStream(engine.baseUrl, coordinator1Cookie);
     try {
@@ -218,7 +233,7 @@ describe.skipIf(!hasDatabase)('Beds, holds and ranking (integration)', () => {
       expect((await setAvailable(tokens.supervisor1!, 'h-01', 'icu', 9)).status).toBe(403);
       expect((await capacity(tokens.supervisor1!, 'h-01')).status).toBe(200);
       const all = await call('GET', '/hospitals', tokens.supervisor1!);
-      expect((all.body.hospitals as unknown[]).length).toBe(25);
+      expect((all.body.hospitals as unknown[]).length).toBe(DEMO_HOSPITALS.length);
     } finally {
       stream.close();
     }

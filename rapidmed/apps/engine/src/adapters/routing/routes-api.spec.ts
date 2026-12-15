@@ -1,6 +1,7 @@
 import {
   COMPUTE_ROUTES_PATH,
   computeRoutesBody,
+  describeFailure,
   FIELD_MASK,
   fetchRouteMatrix,
   fetchRoutesOneByOne,
@@ -109,13 +110,34 @@ describe('Google Routes computeRoutes, one call per hospital', () => {
     expect(headers['x-goog-api-key']).toBe('k');
   });
 
-  it('fails as a whole when any one call fails, so the breaker counts it once', async () => {
-    let n = 0;
-    const fake = async () => {
-      n += 1;
-      return n === 2 ? new Response('denied', { status: 403 }) : new Response(JSON.stringify({ routes: [{ duration: '60s' }] }), { status: 200 });
+  it('keeps every hospital that answered when another is refused or late; only those get null', async () => {
+    const missed: Array<[number, number, string]> = [];
+    const fake = async (_url: string, init: RequestInit): Promise<Response> => {
+      const latitude = (JSON.parse(String(init.body)) as { destination: { location: { latLng: { latitude: number } } } }).destination.location.latLng.latitude;
+      if (latitude === 5) return new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }), { status: 503 });
+      if (latitude === 7) return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason)));
+      return new Response(JSON.stringify({ routes: [{ duration: `${latitude * 100}s` }] }), { status: 200 });
     };
-    await expect(fetchRoutesOneByOne(fake, options, { lat: 1, lon: 2 }, [{ lat: 3, lon: 4 }, { lat: 5, lon: 6 }])).rejects.toThrow('403');
+    const result = await fetchRoutesOneByOne(
+      fake,
+      { ...options, timeoutMs: 50, onMissed: (count, asked, error) => missed.push([count, asked, describeFailure(error, 50)]) },
+      { lat: 1, lon: 2 },
+      [{ lat: 3, lon: 4 }, { lat: 5, lon: 6 }, { lat: 7, lon: 8 }, { lat: 9, lon: 10 }],
+    );
+    expect(result).toEqual([300, null, null, 900]);
+    expect(missed).toEqual([[2, 4, 'computeRoutes answered 503 UNAVAILABLE']]);
+  });
+
+  it('fails as a whole only when no hospital answered, so the breaker counts it once', async () => {
+    const fake = async () => new Response(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED' } }), { status: 429 });
+    const failure = fetchRoutesOneByOne(fake, options, { lat: 1, lon: 2 }, [{ lat: 3, lon: 4 }, { lat: 5, lon: 6 }]);
+    await expect(failure).rejects.toThrow('computeRoutes answered 429 RESOURCE_EXHAUSTED');
+    expect(describeFailure(await failure.catch((error: unknown) => error), 1500)).toContain("Google's quota for this key is used up");
+  });
+
+  it('names a time-out plainly in the logs', () => {
+    expect(describeFailure(new DOMException('The operation was aborted due to timeout', 'TimeoutError'), 1500)).toBe('no answer within 1500 ms');
+    expect(describeFailure(new TypeError('fetch failed'), 1500)).toBe('fetch failed');
   });
 
   it('uses the route matrix unless ROUTES_METHOD is "routes"', async () => {
